@@ -47,7 +47,7 @@ interview-preparator/
 │       ├── wsProtocol.ts               # WsClientEvent, WsServerEvent, BinaryAudioFrameHeader
 │       ├── apiTypes.ts                 # REST DTOs, DataEnvelope<T>, ErrorEnvelope, ErrorCode
 │       └── scorecard.ts                # InterviewScorecard, DimensionScore, TimelineAnnotation
-├── backend/                            # @ip/backend — Node.js >= 20, Express, ws, better-sqlite3, drizzle-orm
+├── backend/                            # @ip/backend — Node.js >= 22, Express, ws, better-sqlite3 ^13, drizzle-orm
 │   ├── package.json
 │   ├── tsconfig.json
 │   ├── config/
@@ -755,6 +755,10 @@ Every candidate turn sends a crisp, machine-scannable XML envelope to the AI Pro
 
 ## 8. Code Execution & Concurrency Stress Harness Subsystem
 
+> **Spike 4 findings (Apple Silicon):** Piston's image and runtime packages are x86_64. On Apple Silicon, the Colima VM must use `--vz-rosetta`. Under QEMU emulation, `isolate`'s `CLONE_NEWUSER` fails with `EINVAL` and every run returns "clone failed". Docker Desktop may be blocked by IT, so Colima + Docker CLI is the supported path. The corporate TLS proxy (Zscaler) must have its root CA trusted by the Colima VM.
+>
+> **Runtime packages (`P6.2`):** the shipped Piston index is stale (Java 15, Go 1.16, gcc 10.2, Rust ≤1.68). Java 21.0.13, Go 1.27.5 and Rust 1.100.1 were built as custom packages from vendor tarballs and served from a local index (`PISTON_REPO_URL`). Package files must be world-readable and executable (`a+rX`). Go needs a pre-warmed build cache, copied into each sandbox, because a cold `go run` uses about 10 s of CPU. The Piston container runs with `PISTON_MAX_FILE_SIZE=20000000` to fit that cache. C++ is still gcc 10.2 with the hard-coded `-std=c++17`. Measured under default limits: hello-world takes 0.9–1.4 s, timeouts are enforced with SIGKILL, and network is blocked for all four languages.
+
 ### 8.1 Pluggable `CodeRunner` Contract (`backend/src/execution/types.ts`)
 
 ```ts
@@ -834,7 +838,9 @@ export interface RawExecutionOutput {
      - Once silence begins after speech, enters `thinking_hold` for `vadSilenceMs` (default `1350ms`).
      - When `1350ms` elapses, runs fast STT on accumulated `Int16Array`. If the trimmed transcript ends with an incomplete-thought token (`/(\b(and|or|but|because|so|if|when|where|with|like|for|to|uh|um))$/i`), extends hold once by `+650ms`; if the candidate speaks again during that window, seamlessly concatenates audio into the **same** turn!
 2. **STT CS-Jargon Prompt Conditioning:**
-   - When calling `whisper.cpp` (`POST /inference`) or Moonshine, passes round-specific vocabulary priming (`initial_prompt: "Software engineering interview: Big-O, O(N log N), DFS, BFS, Dijkstra, Memoization, Idempotency, ConcurrentHashMap, ReadWriteLock, Kafka, Redis, Sharding, Consistent Hashing, Quorum, CQRS, gRPC, PostgreSQL"`), dramatically cutting mis-transcriptions of technical terms.
+   - When calling `whisper.cpp` (`POST /inference`) or Moonshine, passes round-specific vocabulary priming (`initial_prompt: "Software engineering interview: Big-O, O(N log N), DFS, BFS, Dijkstra, Memoization, Idempotency, ConcurrentHashMap, ReadWriteLock, Kafka, Redis, Sharding, Consistent Hashing, Quorum, CQRS, gRPC, PostgreSQL"`).
+   - **Spike 1 result:** priming is provider-specific and must be measured, not assumed. On `whisper.cpp base.en` it cut WER from 0.111 to 0.093. On `large-v3-turbo` it slightly raised WER (0.069 to 0.076). Enable it per model and re-measure before flipping the default.
+   - **Default STT (spike 1):** Moonshine `MEDIUM_STREAMING` (WER 0.088, CS-term recall 0.95, about 0.63 s after speech end, with its own endpointing). `whisper.cpp large-v3-turbo` is the batch accuracy fallback. The spike ran the Python `moonshine-voice` 0.1.6 package. The Node path is still unverified, so `MoonshineOnnxStt` must be validated in `P10.6` before it is relied on.
 3. **Streaming `SentenceChunker` → `SpeechSanitizer` → Ordered `TtsQueue`:**
    - `SentenceChunker` buffers incoming `ai.text_delta` tokens:
      - Splits at sentence terminators (`/[.?!]+(?=\s|$)/` or `\n\n`), ignoring common abbreviations (`e.g.`, `i.e.`, `vs.`, `Dr.`, `Mr.`, `Fig.`, decimal numbers `99.9%`).
@@ -844,6 +850,8 @@ export interface RawExecutionOutput {
      - Unwraps inline backticks and bold/italic markers.
      - Rewrites `O(n^2)` → `"big O of n squared"`, `O(n log n)` → `"big O of n log n"`, `O(1)` → `"big O of 1"`, `p99` → `"P ninety-nine"`, `SQL` → `"sequel"` / `API` / `QPS`.
    - `TtsQueue` synthesizes sentences sequentially through `KokoroOnnxTts` (`kokoro-js` with `dtype: 'q8'`, default voice `af_heart` or `am_michael`) and streams `0x02` binary PCM chunks over WebSocket while checking `abortSignal.aborted` before every chunk.
+   - **Spike 5 result:** `cursor-agent -p --mode ask` reads `.context/whiteboard-latest.png` and answers from the image content, so the HLD turn can rely on the snapshot at `.context/whiteboard-latest.png` in the workspace. Keep the topology-text fallback for CLI versions where this breaks.
+   - **Spike 2 result:** in-process Kokoro-82M `q8` on CPU gives time-to-first-audio about 1.1 s and real-time factor about 0.40 (Node 26). Transformers.js's own Hugging Face download stalled on this network, so the model directory must be provisioned locally (`env.localModelPath`, `env.allowRemoteModels=false`). The `KokoroOnnxTts` setup step should do this and fail with a clear message if the files are missing.
 
 ---
 

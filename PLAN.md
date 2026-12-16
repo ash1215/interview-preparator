@@ -23,17 +23,23 @@ Legend: `[x]` done · `[ ]` todo · **Deps** = must be finished first · **Gate*
 - [x] `P0.1` Write `PRD.md`
 - [x] `P0.2` Write `DESIGN.md`
 - [x] `P0.3` Add `.env.example` (ports `5001`–`5005`, `IP_` prefix) and `.gitignore`
-- [ ] `P0.4` Root `package.json` as npm workspace (`shared`, `backend`, `frontend`); `tsconfig.base.json` with `@ip/shared` path alias; Node `>=20` in `engines`
-- [ ] `P0.5` `shared/` package: `package.json`, `tsconfig.json`, empty `src/index.ts`; dependency on `zod` only
-- [ ] `P0.6` `backend/` package: `express`, `ws`, `better-sqlite3`, `drizzle-orm`, `dotenv`, `zod`, `pino`; dev: `typescript`, `tsx`, `vitest`, `@types/*`; scripts `dev` (`tsx watch`), `build`, `test`
-- [ ] `P0.7` `frontend/` package: `react`, `react-dom`, `vite`, `@vitejs/plugin-react`, `zustand`, `react-resizable-panels`, `@tanstack/react-query`; dev: `typescript`, `vitest`, `@testing-library/react`
-- [ ] `P0.8` Root scripts: `npm run dev` (both servers), `npm run build`, `npm test`, `npm run typecheck`, `npm run lint` (ESLint + Prettier)
-- [ ] `P0.9` `backend/config/default.ts`: Zod-validated config loaded from the **repo-root** `.env` via absolute path; derived values (`allowedOrigins`, `pistonUrl`, `sttUrl`, `ttsUrl`); duplicate-port check (`DESIGN §2.3`)
-- [ ] `P0.10` `backend/src/server.ts`: bare Express app + `GET /api/v1/health`; `listen(config.backendPort, config.bindHost)`; `EADDRINUSE` handler names the env var; graceful `SIGINT`/`SIGTERM`
-- [ ] `P0.11` `frontend/vite.config.ts`: `loadEnv` from repo root, `server.port = IP_FRONTEND_PORT`, **`strictPort: true`**, proxy `/api` and `/ws` (`ws: true`) to the backend port
-- [ ] `P0.12` `frontend` `App.tsx` that calls `/api/v1/health` through the proxy and shows the result
-- [ ] `P0.13` Unit tests for the config loader: defaults, overrides, shell-env-beats-`.env`, duplicate ports rejected, out-of-range port rejected
+- [x] `P0.4` Root `package.json` as npm workspace (`shared`, `backend`, `frontend`); `tsconfig.base.json` with `@ip/shared` path alias; Node `>=22` in `engines` (Node 20 is excluded by the `better-sqlite3` spike, see Decision 3)
+  - Note: zod pinned to `^4.6.7` (3.x had an open high-severity advisory). `npm audit`: 0 findings.
+- [x] `P0.5` `shared/` package: `package.json`, `tsconfig.json`, empty `src/index.ts`; dependency on `zod` only
+- [x] `P0.6` `backend/` package: `express`, `ws`, `better-sqlite3`, `drizzle-orm`, `dotenv`, `zod`, `pino`; dev: `typescript`, `tsx`, `vitest`, `@types/*`; scripts `dev` (`tsx watch`), `build`, `test`
+  - Note: `better-sqlite3@^13.2` loads on Node 26; WAL mode is verified in Phase 1 with a file DB.
+- [x] `P0.7` `frontend/` package: `react`, `react-dom`, `vite`, `@vitejs/plugin-react`, `zustand`, `react-resizable-panels`, `@tanstack/react-query`; dev: `typescript`, `vitest`, `@testing-library/react`
+  - Note: also installed `jsdom` and `@testing-library/react` (dev), and `vitest@^4` (audit fix over vitest 2).
+- [x] `P0.8` Root scripts: `npm run dev` (both servers), `npm run build`, `npm test`, `npm run typecheck`, `npm run lint` (ESLint + Prettier)
+  - Note: `npm run build` is typecheck only for now; bundling for the backend is deferred to Phase 12 (`P12.x`).
+- [x] `P0.9` `backend/config/default.ts`: Zod-validated config loaded from the **repo-root** `.env` via absolute path; derived values (`allowedOrigins`, `pistonUrl`, `sttUrl`, `ttsUrl`); duplicate-port check (`DESIGN §2.3`)
+  - Note: `vite.config.ts` imports the same loader (`backend/config/default.ts`), so ports exist in one place.
+- [x] `P0.10` `backend/src/server.ts`: bare Express app + `GET /api/v1/health`; `listen(config.backendPort, config.bindHost)`; `EADDRINUSE` handler names the env var; graceful `SIGINT`/`SIGTERM`
+- [x] `P0.11` `frontend/vite.config.ts`: `loadEnv` from repo root, `server.port = IP_FRONTEND_PORT`, **`strictPort: true`**, proxy `/api` and `/ws` (`ws: true`) to the backend port
+- [x] `P0.12` `frontend` `App.tsx` that calls `/api/v1/health` through the proxy and shows the result
+- [x] `P0.13` Unit tests for the config loader: defaults, overrides, shell-env-beats-`.env`, duplicate ports rejected, out-of-range port rejected
 - [ ] `P0.14` CI workflow (typecheck, lint, test) — optional, only if a remote exists
+  - Deferred: no git remote exists yet, so there is no CI to add.
 
 **Gate:** `cp .env.example .env && npm install && npm run dev` serves the UI on `:5002`, the health call succeeds via the proxy; changing `IP_BACKEND_PORT` in `.env` and restarting moves it with **no source edit**; starting while `claude-workbench` runs causes no conflict; occupying a port produces the named-variable error.
 
@@ -282,8 +288,55 @@ Legend: `[x]` done · `[ ]` todo · **Deps** = must be finished first · **Gate*
 
 ## Decisions to settle early (cheap now, costly later)
 
-1. **STT engine bake-off (`P10.6`)** — measure `whisper.cpp` vs Moonshine on this Mac for accuracy on CS terms and end-of-speech latency before committing.
-2. **TTS hosting (`P10.9`)** — in-process `kokoro-js` (no sidecar, uses `IP_TTS_PORT` not at all) vs Kokoro-FastAPI sidecar (uses `5005`).
-3. **`better-sqlite3` native build** against the Node version in use — verify in `P0.6`, not at Phase 1.
-4. **Piston language coverage** — confirm Java/C++/Go/Rust packages install cleanly under Docker on Apple Silicon in `P6.1`; this decides whether `localSubprocessRunner` is a fallback or a necessity.
-5. **Cursor image input** — `P9.6` relies on `cursor-agent` reading `.context/whiteboard-latest.png` in `ask` mode; verify early with a 10-minute spike, since if it cannot, HLD on Cursor falls back to topology text only.
+Spike status: **all five done** (Piston 4 works with Colima + Rosetta; its runtime versions are stale, see Decision 4). Measurements were taken on an Apple M3 Pro, 18 GB, arm64. Harness and raw JSON live under `/tmp/ip-spikes/` and are not part of the repo.
+
+1. **STT engine (`P10.6`) — DECIDED: Moonshine `MEDIUM_STREAMING` as default; `whisper.cpp` `large-v3-turbo` as the accuracy fallback.** Bake-off on 8 synthetic CS-interview utterances (`say` voices, 20 CS-term checkpoints), 1 s padding after speech:
+
+   | Engine | Mean WER | CS-term recall | Latency after speech end | Notes |
+   |---|---|---|---|---|
+   | Moonshine MEDIUM_STREAMING | **0.088** | **0.95** (19/20) | **~0.63 s** (built-in endpointing) | Streaming partials, on-device |
+   | Moonshine SMALL_STREAMING | 0.131 | 0.85 | ~0.62 s | |
+   | Moonshine BASE | 0.167 | 0.70 | ~0.66 s | |
+   | Moonshine TINY_STREAMING | 0.196 | 0.65 | ~0.54 s | |
+   | whisper.cpp `large-v3-turbo` (no prompt) | **0.069** | 0.95 | ~0.86 s inference, plus VAD hangover | Best WER; batch only |
+   | whisper.cpp `large-v3-turbo` (glossary prompt) | 0.076 | 0.95 | ~0.86 s inference | Prompt did not help large |
+   | whisper.cpp `base.en` (glossary prompt) | 0.093 | 0.95 | ~0.15 s inference, plus VAD hangover | Cheapest; needs external VAD |
+   | whisper.cpp `base.en` (no prompt) | 0.111 | 0.90 | ~0.15 s inference, plus VAD hangover | |
+
+   Caveats: 8 clips only, and synthetic TTS audio is cleaner than a real mic. Whisper latency excludes the VAD hangover that `P10.11` adds; Moonshine's figure already includes its own endpointing. Re-check with 30+ real recordings before `P10.6` is closed. Remaining CS-term misses are `dijkstra` (everywhere), `postgresql`, and `idempotency`.
+2. **TTS hosting (`P10.9`) — DECIDED: in-process `kokoro-js` for v1 (no sidecar, `IP_TTS_URL` unused by default).** Kokoro-82M `q8` on CPU, Node 26: model load 0.4 s (warm), time-to-first-audio **1.12 s** for the first sentence, real-time factor **0.40**. The first chunk is 2.73 s of audio, so generation stays ahead of playback. Gotcha: transformers.js's in-process Hugging Face download stalled (HTTP/2 timeouts) on this network. Pre-fetch the model files or use a cached copy, and keep `IP_TTS_URL` for a Kokoro-FastAPI sidecar if the stall persists on other machines. Not measured: `fp32`/`fp16` quality, and whether a short `say`-style sample sounds acceptable to a human listener.
+3. **`better-sqlite3` native build — DECIDED: Node 22 LTS or Node 26, `better-sqlite3@^13`.** Results: 13.2.0 loads and runs WAL/FK on Node 22 and Node 26. 13.2.0 segfaults on Node 20 (exit 139), so Node 20 is excluded. 12.4.1 has no prebuild for Node 26 and fails to compile (`v8::Object::GetPrototype` removed). Drizzle has no `node:sqlite` driver, so `better-sqlite3` stays. `P0.4` `engines` is now `>=22`.
+4. **Piston sandbox (`P6.1`) — DECIDED: Piston via Docker on Colima with Rosetta; works end to end.** Docker Desktop cannot be installed (IT blocks `sudo` into `/Applications`), so the setup is Colima 0.10.3 + Docker CLI 29.x + Compose 5.8.1 via Homebrew. Three things were needed:
+   - **Zscaler TLS:** the corporate proxy re-signs registry certificates. The Zscaler Root CA (already trusted on the Mac) was added to the Colima VM's CA store. Registries themselves are reachable.
+   - **Rosetta:** Piston's image and runtime packages are x86_64. Under QEMU emulation, the `CLONE_NEWUSER` call that `isolate` needs fails with `EINVAL`. Colima was restarted with `--vz-rosetta --cpu 4 --memory 6` (previously 2 CPU / 2 GiB), and the call then succeeds.
+   - **Image:** `ghcr.io/engineer-man/piston` needs a `/piston` volume and `--privileged`. Run it with `-p 127.0.0.1:5003:2000`, which matches `IP_PISTON_PORT`.
+
+   Results with runtimes installed (`java 15.0.2`, `go 1.16.2`, `gcc 10.2.0`, `rust 1.68.2`), each with a hello-world, a `while(true)` killed at the 3 s limit, and a TCP connect to `1.1.1.1:443`:
+
+   | Language | Hello | 3 s timeout | Network | Wall time (hello) |
+   |---|---|---|---|---|
+   | Java 15.0.2 | ok | SIGKILL | blocked | ~1.3 s |
+   | C++ (gcc 10.2.0) | ok | SIGKILL | blocked | ~1.0 s |
+   | Go 1.16.2 | ok | SIGKILL | blocked | ~0.7 s |
+   | Rust 1.68.2 | ok | SIGKILL | blocked | ~1.6 s |
+
+   **Custom runtime packages (`P6.2`) — built for Java 21, Go 1.27 and Rust 1.100; C++ still on gcc 10.2.** The Piston package index only offered Java 15, Go 1.16, gcc 10.2 and Rust ≤1.68, so the packages were built from the vendor tarballs (Temurin 21.0.13, Go 1.27.5, Rust 1.100.1, checksums verified). Each one ships `metadata.json`, `pkg-info.json`, `environment`, `run` and, for Rust, `compile`. They are served from a local index via `PISTON_REPO_URL`.
+
+   Three problems came up while building them:
+   - **File modes:** packages built on macOS were `750`, so the sandbox user could not execute `run`. Every file needs `a+rX` in the tarball.
+   - **Go cold start:** each sandbox starts with an empty build cache, so `go run` compiled the standard library every time. That was about 10 s of CPU against a 3 s limit. A pre-warmed cache (98 MB, built at install time by `gowarm/warm.sh`) is copied into each sandbox, which brings hello-world to about 0.9 s wall time.
+   - **File-size cap:** Piston's default `max_file_size` is 10 MB, and one Go cache object is 12.6 MB, so the cache copy failed. The container runs with `PISTON_MAX_FILE_SIZE=20000000`, a deliberate loosening that `P6.1` must document.
+
+   Current results (default limits, 3 s run timeout):
+
+   | Language | Hello | 3 s timeout | Network blocked |
+   |---|---|---|---|
+   | Java 21.0.13 | ok (~1.4 s) | SIGKILL | yes |
+   | Go 1.27.5 | ok (~0.9 s) | SIGKILL | yes |
+   | Rust 1.100.1 | ok (~1.0 s) | SIGKILL | yes |
+   | C++ gcc 10.2.0 | ok (~0.9 s) | SIGKILL | yes |
+
+   **C++ decision (v1):** keep gcc 10.2 with Piston's hard-coded `-std=c++17`, and document the limit in the UI. C++20 and newer library features are unavailable. A gcc 13 build against glibc 2.28 stays deferred. The per-run cost of copying the 98 MB Go cache was not measured separately; the ~0.9 s hello-world time includes it. Measure it, then decide whether to keep copying or move to a writable shared cache.
+
+   Until this is accepted, `localSubprocessRunner` stays a candidate fallback, not a decided one.
+5. **Cursor image input — DECIDED: works.** With `cursor-agent -p --mode ask --trust --workspace <dir>`, the agent read `.context/whiteboard-latest.png` and returned the red marker text (`MARKER-ZEBRA-7731`), all four box labels, and correctly reported that no direct Orders→Redis arrow exists. The agent used a tool call to open the image, so `P9.6` can rely on it. Keep the topology-text fallback for CLI versions where this breaks.
