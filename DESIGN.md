@@ -1,0 +1,935 @@
+# Technical Design Document: Interview Preparator
+
+**Document Status:** v1.0  
+**Date:** December 14, 2026  
+**Companion Document:** [`PRD.md`](./PRD.md)  
+**Scope:** End-to-end system architecture, low-level module interfaces, database schema, wire protocols, AI CLI/SDK adapters, multimodal context engine, code sandbox, voice DSP/VAD pipeline, frontend state isolation, failure recovery, and testing strategy.
+
+---
+
+## 1. Design Principles & Architectural Invariants
+
+1. **Backend Owns All Canonical Session State:** Following `claude-workbench`, the frontend is a reactive projection over REST + WebSocket. Refreshing the browser tab or surviving a laptop sleep/wake cycle restores the active timer, chat history, editor files, and whiteboard canvas without losing interview continuity.
+2. **Strict Separation of High-Frequency Streams on Frontend:** Keystrokes in Monaco, pointer drags in Excalidraw, incoming LLM token deltas, and `16kHz`/`24kHz` PCM audio chunks operate in isolated stores/threads (`AudioWorklet`) so none triggers cross-panel React re-renders.
+3. **Zero-Trust Execution & Read-Only AI Subprocesses:**
+   - Candidate code is untrusted input and executes exclusively inside resource-capped sandboxes (Piston `isolate` container; local subprocess fallback restricted to explicit local-dev opt-in).
+   - AI CLI agents (`claude`, `cursor-agent`) run in **read-only modes** (`--permission-mode plan --tools "Read"` and `--mode ask`) scoped to `~/.interview-preparator/interviews/<id>/` so prompt injection inside candidate code/notes can never execute arbitrary host shell commands or mutate host files.
+4. **Single Active Turn Mutex per Interview (Except Barge-In Cancel):** At most one AI turn executes per `interviewId` at any instant, preventing concurrent writes to the same CLI session transcript (`<uuid>.jsonl`). A new turn while `streaming_ai` either aborts the active turn first (on voice barge-in / explicit stop) or rejects with `TURN_IN_PROGRESS`.
+5. **Registry-Driven Extensibility:** Four clean registries decouple core orchestration from implementations:
+   - `RoundBlueprintRegistry` (`dsa`, `lld`, `hld` → future `hr`, `hiring_manager`, `debugging`)
+   - `AiProviderRegistry` (`claude-cli`, `cursor-cli` → future `anthropic-api`, `openai-api`, `gemini-api`, `ollama-local`)
+   - `CodeRunnerRegistry` (`piston-docker`, `local-dev`, `judge0`)
+   - `VoiceProviderRegistry` (`SttProvider` & `TtsProvider`: local ONNX/sidecar, browser passthrough, future cloud APIs)
+
+---
+
+## 2. Repository & Runtime Directory Blueprint
+
+### 2.1 Monorepo Structure (npm Workspaces)
+
+```text
+interview-preparator/
+├── package.json                        # npm workspaces: ["shared", "backend", "frontend"]
+├── tsconfig.base.json                  # Strict TS config + "@ip/shared" path alias
+├── .env.example                        # Committed template: every port/host/path knob with 5000-series defaults
+├── .env                                # Git-ignored, user-edited; single source of truth for all ports (see §2.3)
+├── .gitignore                          # Ignores .env, node_modules, dist
+├── docker-compose.yml                  # Self-hosted Piston sandbox (+ optional whisper.cpp / kokoro sidecar); host ports from .env
+├── PRD.md
+├── DESIGN.md
+├── shared/                             # @ip/shared — Zero runtime deps (except zod for shared schemas)
+│   ├── package.json
+│   ├── tsconfig.json
+│   └── src/
+│       ├── index.ts
+│       ├── rounds.ts                   # RoundType, DsaConfig, LldConfig, HldConfig Zod schemas
+│       ├── workspace.ts                # WorkspaceState, WorkspacePatch, VirtualFile, ExecutionResult
+│       ├── wsProtocol.ts               # WsClientEvent, WsServerEvent, BinaryAudioFrameHeader
+│       ├── apiTypes.ts                 # REST DTOs, DataEnvelope<T>, ErrorEnvelope, ErrorCode
+│       └── scorecard.ts                # InterviewScorecard, DimensionScore, TimelineAnnotation
+├── backend/                            # @ip/backend — Node.js >= 20, Express, ws, better-sqlite3, drizzle-orm
+│   ├── package.json
+│   ├── tsconfig.json
+│   ├── config/
+│   │   └── default.ts                  # Typed, Zod-validated Config built from the root .env (ports, bind host, dataDir, binary paths, timeouts)
+│   ├── content/
+│   │   └── problems/                   # Seeded problem bank (DSA, LLD, HLD markdown + test harnesses + hidden guides)
+│   └── src/
+│       ├── server.ts                   # HTTP + WS bootstrap, graceful SIGINT/SIGTERM shutdown
+│       ├── db/
+│       │   ├── schema.ts               # Drizzle SQLite schema
+│       │   ├── client.ts               # WAL-mode SQLite singleton + migrations
+│       │   └── repositories/           # interviewRepo, turnRepo, snapshotRepo, problemRepo, settingsRepo
+│       ├── rounds/
+│       │   ├── types.ts                # RoundBlueprint<TConfig> contract
+│       │   ├── registry.ts
+│       │   ├── dsaBlueprint.ts
+│       │   ├── lldBlueprint.ts
+│       │   └── hldBlueprint.ts
+│       ├── context/
+│       │   ├── liveWorkspaceCache.ts   # In-memory Tier-1 state + Tier-2 FlushBarrier per active interview
+│       │   ├── diffEngine.ts           # Line numbering, Myers unified diff, LLD multi-file token budgeter
+│       │   ├── excalidrawParser.ts     # Deterministic Excalidraw elements[] -> Semantic Graph + Graph Diff
+│       │   └── promptAssembler.ts      # Builds XML-structured <turn_context> + multimodal attachments
+│       ├── ai/
+│       │   ├── types.ts                # InterviewerAiProvider, AiStreamEvent
+│       │   ├── registry.ts
+│       │   ├── resolveExecutable.ts    # Login-shell PATH resolver (adapted from claude-workbench)
+│       │   ├── ndjsonStream.ts         # Bounded 16MiB UTF-8 safe NDJSON line reader/writer
+│       │   ├── claudeCliProvider.ts    # Warm stream-json worker pool + --resume recovery + --json-schema eval
+│       │   ├── cursorCliProvider.ts    # create-chat + --resume --mode ask --stream-partial-output deduplicator
+│       │   └── sdkProviderBase.ts      # Base class + ConversationHydrator for future API-key providers
+│       ├── execution/
+│       │   ├── types.ts                # CodeRunner interface
+│       │   ├── harnessBuilder.ts       # Wraps candidate DSA/LLD code w/ test & concurrency stress drivers
+│       │   ├── pistonRunner.ts         # HTTP client to local Piston Docker isolate sandbox
+│       │   └── localSubprocessRunner.ts# Opt-in local fallback w/ timeout & output cap
+│       ├── voice/
+│       │   ├── voiceTurnController.ts  # Per-connection VAD + echo-guard + thinking-pause state machine
+│       │   ├── sileroVad.ts            # ONNX Runtime Node Silero VAD v5 wrapper
+│       │   ├── sentenceChunker.ts      # Streaming LLM token -> speakable clause splitter
+│       │   ├── speechSanitizer.ts      # Strips markdown/code fences, normalizes Big-O & symbols for TTS
+│       │   ├── stt/                    # SttProvider interface + WhisperCppHttpStt + MoonshineOnnxStt
+│       │   └── tts/                    # TtsProvider interface + KokoroOnnxTts + KokoroFastApiTts
+│       ├── orchestrator/
+│       │   ├── interviewCoordinator.ts # Turn mutex, phase timer, twist trigger, AI <-> Voice <-> DB coordinator
+│       │   └── evaluator.ts            # End-of-interview scorecard generator
+│       ├── websocket/
+│       │   └── wsHub.ts                # Multiplexed JSON + Binary PCM WebSocket router + 30s heartbeat
+│       └── api/
+│           ├── middleware/             # errorHandler, zodValidator, requestLogger
+│           └── routes/                 # health, rounds, problems, interviews, execution, settings
+└── frontend/                           # @ip/frontend — React 19, Vite, TypeScript
+    ├── package.json
+    ├── vite.config.ts                  # Reads root .env (envDir: '..'); strictPort on IP_FRONTEND_PORT; proxies /api and /ws to IP_BACKEND_PORT
+    ├── public/
+    │   ├── worklets/
+    │   │   └── mic-pcm-processor.js    # AudioWorklet: 48kHz Float32 -> 16kHz Int16 PCM chunks
+    │   └── libraries/
+    │       └── system-design.excalidrawlib
+    └── src/
+        ├── main.tsx
+        ├── App.tsx
+        ├── services/
+        │   ├── api.ts                  # Typed REST client
+        │   ├── interviewSocket.ts      # Multiplexed ManagedSocket (JSON + Binary ArrayBuffer)
+        │   └── audioEngine.ts          # Mic AudioWorklet manager + gapless PCM TTS scheduler + barge-in flush
+        ├── stores/
+        │   ├── workspaceStore.ts       # Editor buffers, active tab, Excalidraw scene ref, dirty flags
+        │   ├── chatStreamStore.ts      # Turns + live streaming AI delta buffer
+        │   └── voiceStore.ts           # Mic state, VAD status, live partial transcript, TTS playback state
+        ├── hooks/
+        │   ├── useInterviewSession.ts  # Connects socket, wires Tier-1 debounced sync & Tier-2 flush responder
+        │   └── usePhaseTimer.ts
+        └── components/
+            ├── setup/                  # Schema-driven RoundConfigurator form
+            ├── workspace/              # Resizable split layout + DSA / LLD / HLD panel compositions
+            │   ├── code/               # MonacoIdePanel, FileTreeSidebar, ExecutionConsoleDrawer
+            │   ├── design/             # ExcalidrawBoard, MermaidUmlSplit, DesignNotesTabs
+            │   └── chat/               # InterviewChatPanel, VoiceControlBar, PhaseBadge
+            └── report/                 # ScorecardSummary, DimensionRadar, TimelineSnapshotReplay
+```
+
+### 2.2 Host Runtime Directory (`~/.interview-preparator/`)
+
+```text
+~/.interview-preparator/
+├── data.db                             # SQLite WAL database
+├── data.db-wal
+├── data.db-shm
+└── interviews/
+    └── <interviewId>/                  # Isolated scratch workspace per interview
+        ├── .cursor/
+        │   └── rules/
+        │       └── interviewer.mdc     # Auto-applied system persona rule for cursor-agent
+        ├── .context/
+        │   ├── whiteboard-latest.png   # Rasterized Excalidraw snapshot (updated only when scene changes)
+        │   └── topology-latest.json    # Parsed node/edge topology
+        └── workspace/                  # Materialized candidate code files (read-only reference for AI CLI)
+            ├── solution.py             # (DSA) or src/ParkingLot.java, src/Spot.java ... (LLD)
+            └── design-notes.md         # (HLD)
+```
+
+The root is overridable via `IP_DATA_DIR` so two instances (e.g. a stable one and a dev checkout) never share a SQLite file. `claude-workbench` uses `~/.claude-workbench/`, so the default paths never overlap with it either.
+
+### 2.3 Configuration, Ports & Environment (`.env`)
+
+**Why:** `claude-workbench` (backend `3001`, Vite `5173`) may run on the same machine at the same time. Ports are therefore **never hard-coded** anywhere — not in TypeScript, `vite.config.ts`, `docker-compose.yml`, or docs-driven scripts. They live in one root `.env`, editable before starting the servers.
+
+**Defaults live in the 5000 series, starting at `5001`, not `5000`:** on macOS (Monterey+) the *AirPlay Receiver* service binds `*:5000` by default, so `5000` fails with `EADDRINUSE` on many dev Macs.
+
+#### `.env.example` (committed; `cp .env.example .env` on first setup)
+
+```dotenv
+# ── Network binding ───────────────────────────────────────────────────────────
+# Loopback only. Do NOT change to 0.0.0.0 unless you add auth: the AI agents and
+# code runner sit behind these ports.
+IP_BIND_HOST=127.0.0.1
+
+# ── Ports (all in the 5000 series; change freely if something else holds them) ─
+IP_BACKEND_PORT=5001     # Express REST + multiplexed WebSocket (/api/v1, /ws)
+IP_FRONTEND_PORT=5002    # Vite dev server (browser entry point)
+IP_PISTON_PORT=5003      # Piston code-execution sandbox (docker host port -> container 2000)
+IP_STT_PORT=5004         # Optional local STT sidecar (whisper.cpp server / Moonshine)
+IP_TTS_PORT=5005         # Optional local TTS sidecar (Kokoro-FastAPI); unused with in-process kokoro-js
+
+# ── Service URLs (derived from the ports above by default; override for remote) ─
+# IP_PISTON_URL=http://127.0.0.1:5003
+# IP_STT_URL=http://127.0.0.1:5004
+# IP_TTS_URL=http://127.0.0.1:5005
+
+# ── Runtime paths & binaries ──────────────────────────────────────────────────
+# IP_DATA_DIR=~/.interview-preparator
+# IP_CLAUDE_BIN=claude
+# IP_CURSOR_AGENT_BIN=cursor-agent
+LOG_LEVEL=info
+```
+
+All variables use the `IP_` prefix so they cannot collide with `claude-workbench`'s own variables or a generic `PORT` set in the user's shell.
+
+#### Single Source of Truth: `backend/config/default.ts`
+
+```ts
+const EnvSchema = z.object({
+  IP_BIND_HOST: z.string().default('127.0.0.1'),
+  IP_BACKEND_PORT: z.coerce.number().int().min(1024).max(65535).default(5001),
+  IP_FRONTEND_PORT: z.coerce.number().int().min(1024).max(65535).default(5002),
+  IP_PISTON_PORT: z.coerce.number().int().min(1024).max(65535).default(5003),
+  IP_STT_PORT: z.coerce.number().int().min(1024).max(65535).default(5004),
+  IP_TTS_PORT: z.coerce.number().int().min(1024).max(65535).default(5005),
+  IP_PISTON_URL: z.string().url().optional(),
+  // ...
+}).superRefine((env, ctx) => {
+  // Fail fast on self-collision (two services configured on one port).
+  const ports = { IP_BACKEND_PORT: env.IP_BACKEND_PORT, IP_FRONTEND_PORT: env.IP_FRONTEND_PORT, /* ... */ }
+  const seen = new Map<number, string>()
+  for (const [name, port] of Object.entries(ports)) {
+    const prior = seen.get(port)
+    if (prior) ctx.addIssue({ code: 'custom', message: `${name} and ${prior} both set to ${port}` })
+    seen.set(port, name)
+  }
+})
+```
+
+- `.env` is loaded with `dotenv` from an **absolute path resolved relative to the repo root** (not `process.cwd()`), so `npm run dev -w backend` and `npm run dev` from the root behave identically. Real shell environment variables take precedence over `.env` (`dotenv` default), so a one-off `IP_BACKEND_PORT=5101 npm run dev` also works without editing the file.
+- The typed `Config` exposes **derived** values so no other module ever re-computes them: `pistonUrl`, `sttUrl`, `ttsUrl`, `allowedOrigins`, `backendOrigin`, `frontendOrigin`.
+- `GET /api/v1/health/capabilities` echoes the effective (non-secret) ports and URLs so the Settings UI can show "Backend `5001` · Frontend `5002` · Piston `5003`" for easy diagnosis.
+
+#### How each consumer reads the ports
+
+| Consumer | Mechanism |
+|---|---|
+| **Backend** (`server.ts`) | `server.listen(config.backendPort, config.bindHost)`; `EADDRINUSE` handler prints the offending env var name and exits. |
+| **Frontend code** | **Never contains a port.** REST uses relative `/api/v1`; the WebSocket URL is `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws` — same-origin through the Vite proxy (identical to `claude-workbench`'s approach). No `VITE_*` port variables are exposed to browser bundles. |
+| **Vite** (`vite.config.ts`) | `loadEnv(mode, path.resolve(__dirname, '..'), 'IP_')` → `server.port = IP_FRONTEND_PORT`, `server.host = IP_BIND_HOST`, **`server.strictPort = true`** (Vite otherwise silently bumps to the next free port, which would break the origin allow-list), `server.proxy = { '/api': http://host:IP_BACKEND_PORT, '/ws': { target: ws://host:IP_BACKEND_PORT, ws: true } }`. |
+| **`docker-compose.yml`** | Compose auto-reads the root `.env`: `ports: ["${IP_BIND_HOST:-127.0.0.1}:${IP_PISTON_PORT:-5003}:2000"]` — the *host* port is configurable while the container-internal port (`2000`) stays fixed. Optional sidecars follow the same pattern. |
+| **`pistonRunner.ts` / STT / TTS clients** | Use `config.pistonUrl` / `config.sttUrl` / `config.ttsUrl` only. |
+| **Playwright E2E** | Starts its own stack on a separate port block via env (`IP_BACKEND_PORT=5101 IP_FRONTEND_PORT=5102 …`) so tests can run next to a developer's live instance. |
+
+#### Running next to `claude-workbench`
+No action needed by default: `claude-workbench` uses `3001`/`5173`, this project uses `5001`–`5005`. If another tool already holds a port, edit `.env` **before starting the servers** and restart; every consumer above picks the change up from that one file.
+
+---
+
+## 3. Database Schema & Persistence Design
+
+SQLite is initialized in `backend/src/db/client.ts` with:
+```sql
+PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+PRAGMA foreign_keys = ON;
+PRAGMA busy_timeout = 5000;
+```
+
+### 3.1 Relational Schema (SQL DDL)
+
+```sql
+CREATE TABLE interviews (
+  id                    TEXT PRIMARY KEY,              -- UUID v4
+  round_type            TEXT NOT NULL,                 -- 'dsa' | 'lld' | 'hld' | ...
+  status                TEXT NOT NULL,                 -- 'initializing' | 'active' | 'paused' | 'evaluating' | 'completed' | 'abandoned'
+  problem_id            TEXT REFERENCES problems(id),
+  custom_prompt         TEXT,
+  config_json           TEXT NOT NULL,                 -- Validated against RoundBlueprint Zod schema
+  ai_provider_id        TEXT NOT NULL,                 -- 'claude-cli' | 'cursor-cli' | ...
+  ai_model              TEXT,                          -- e.g. 'sonnet', 'opus', 'gpt-5'
+  provider_session_id   TEXT NOT NULL,                 -- Pinned CLI UUID for --session-id / --resume
+  voice_config_json     TEXT NOT NULL,
+  current_phase         TEXT NOT NULL,
+  twist_injected        INTEGER NOT NULL DEFAULT 0,    -- Boolean (0/1) for LLD/HLD mid-round twist
+  elapsed_active_ms     INTEGER NOT NULL DEFAULT 0,    -- Accurately tracks pause/resume across disconnects
+  last_resumed_at       INTEGER,                       -- Unix epoch ms when active
+  created_at            INTEGER NOT NULL,
+  completed_at          INTEGER
+);
+
+CREATE INDEX idx_interviews_created_at ON interviews(created_at DESC);
+CREATE INDEX idx_interviews_status ON interviews(status);
+
+CREATE TABLE workspace_snapshots (
+  id                        TEXT PRIMARY KEY,          -- UUID v4
+  interview_id              TEXT NOT NULL REFERENCES interviews(id) ON DELETE CASCADE,
+  revision                  INTEGER NOT NULL,          -- Monotonic per interview
+  files_json                TEXT NOT NULL,             -- Record<relativePath, { language, content }>
+  active_file_path          TEXT,
+  cursor_line               INTEGER,
+  uml_mermaid               TEXT,
+  whiteboard_elements_json  TEXT,                      -- Compact non-deleted Excalidraw elements
+  whiteboard_scene_version  INTEGER,
+  whiteboard_topology_text  TEXT,                      -- Extracted semantic graph text
+  whiteboard_image_relpath  TEXT,                      -- e.g. '.context/whiteboard-rev-12.png'
+  notes_json                TEXT,                      -- HLD/DSA structured markdown tabs
+  latest_execution_id       TEXT REFERENCES execution_runs(id),
+  created_at                INTEGER NOT NULL,
+  UNIQUE(interview_id, revision)
+);
+
+CREATE TABLE turns (
+  id                        TEXT PRIMARY KEY,          -- UUID v4
+  interview_id              TEXT NOT NULL REFERENCES interviews(id) ON DELETE CASCADE,
+  turn_index                INTEGER NOT NULL,          -- 0 = AI greeting, 1 = Candidate, 2 = AI ...
+  role                      TEXT NOT NULL,             -- 'interviewer' | 'candidate' | 'system'
+  input_mode                TEXT NOT NULL,             -- 'text' | 'voice' | 'system'
+  content_text              TEXT NOT NULL,
+  assembled_prompt_debug    TEXT,                      -- Stored for observability/debugging context diffs
+  snapshot_id               TEXT REFERENCES workspace_snapshots(id),
+  interrupted               INTEGER NOT NULL DEFAULT 0,-- 1 if cut short by candidate barge-in
+  metrics_json              TEXT,                      -- { sttMs, flushMs, ttftMs, ttsFirstAudioMs, totalMs, inTokens, outTokens }
+  created_at                INTEGER NOT NULL,
+  UNIQUE(interview_id, turn_index)
+);
+
+CREATE TABLE execution_runs (
+  id                        TEXT PRIMARY KEY,
+  interview_id              TEXT NOT NULL REFERENCES interviews(id) ON DELETE CASCADE,
+  run_kind                  TEXT NOT NULL,             -- 'custom_stdin' | 'sample_tests' | 'hidden_tests' | 'concurrency_stress'
+  runner_id                 TEXT NOT NULL,             -- 'piston-docker' | 'local-dev'
+  language                  TEXT NOT NULL,
+  verdict                   TEXT NOT NULL,             -- 'ok' | 'Accepted' | 'Wrong Answer' | 'Compile Error' | 'Runtime Error' | 'TLE' | 'Race Detected'
+  stdout                    TEXT NOT NULL,
+  stderr                    TEXT NOT NULL,
+  compile_output            TEXT,
+  test_results_json         TEXT,                      -- Per-case pass/fail/expected/actual
+  duration_ms               INTEGER NOT NULL,
+  created_at                INTEGER NOT NULL
+);
+
+CREATE TABLE evaluations (
+  interview_id              TEXT PRIMARY KEY REFERENCES interviews(id) ON DELETE CASCADE,
+  hire_signal               TEXT NOT NULL,             -- 'strong_no_hire' | 'no_hire' | 'lean_no_hire' | 'lean_hire' | 'hire' | 'strong_hire'
+  overall_score             INTEGER NOT NULL,          -- 0..100
+  executive_summary         TEXT NOT NULL,
+  dimensions_json           TEXT NOT NULL,             -- DimensionScore[]
+  strengths_json            TEXT NOT NULL,             -- string[]
+  improvements_json         TEXT NOT NULL,             -- ImprovementItem[] w/ snapshot/turn citations
+  timeline_moments_json     TEXT NOT NULL,             -- { turnIndex, label, sentiment }[]
+  reference_solution_md     TEXT NOT NULL,
+  created_at                INTEGER NOT NULL
+);
+
+CREATE TABLE problems (
+  id                        TEXT PRIMARY KEY,
+  round_type                TEXT NOT NULL,
+  slug                      TEXT NOT NULL UNIQUE,
+  title                     TEXT NOT NULL,
+  difficulty                TEXT NOT NULL,
+  topics_json               TEXT NOT NULL,
+  prompt_markdown           TEXT NOT NULL,
+  starter_files_json        TEXT NOT NULL,             -- Per-language starter file trees (supports both full & skeleton modes)
+  test_harness_json         TEXT,                      -- Sample cases, hidden cases, LLD concurrency stress harness
+  interviewer_guide_md      TEXT NOT NULL              -- NEVER sent to frontend; injected ONLY into AI system prompt
+);
+
+CREATE TABLE app_settings (
+  id                        INTEGER PRIMARY KEY CHECK (id = 1),
+  settings_json             TEXT NOT NULL,             -- Executable overrides, default provider/voice, encrypted API keys
+  updated_at                INTEGER NOT NULL
+);
+```
+
+---
+
+## 4. Wire Protocol & Shared Contract Design (`@ip/shared`)
+
+### 4.1 Multiplexed WebSocket Framing (`ws://<IP_BIND_HOST>:<IP_BACKEND_PORT>/ws?interviewId=<uuid>&lastTurnIndex=<n>`; browsers use same-origin `/ws`)
+
+Using a single WebSocket per active interview avoids split-brain connection states between chat and voice while preserving raw binary audio efficiency (`ws` library distinguishes frames via the `isBinary` flag in `ws.on('message', (data, isBinary) => ...)`).
+
+#### Binary Audio Frames (`isBinary === true`)
+
+```text
+Upstream Mic Frame (Client -> Server):
+┌──────────────┬──────────────────────────────────────────────────────────┐
+│ Byte 0: 0x01 │ Bytes 1..N: 16kHz, 16-bit Signed LE Mono PCM             │
+│ (1 byte)     │ Default N = 2048 bytes (1024 samples = 64.0 ms)          │
+└──────────────┴──────────────────────────────────────────────────────────┘
+
+Downstream TTS Frame (Server -> Client):
+┌──────────────┬────────────────────────┬───────────────────┬─────────────┐
+│ Byte 0: 0x02 │ Bytes 1..4: uint32LE   │ Bytes 5..6:       │ Bytes 7..N: │
+│ (1 byte)     │ utteranceSeq           │ uint16LE sampleHz │ Int16LE PCM │
+│              │ (monotonic per AI turn)│ (e.g. 24000)      │             │
+└──────────────┴────────────────────────┴───────────────────┴─────────────┘
+```
+*Why include `utteranceSeq` and `sampleHz` in every downstream TTS binary header?*
+1. **Race-Free Barge-In:** When the user interrupts turn `utteranceSeq = 7`, the client immediately increments `minAcceptedUtteranceSeq = 8`. Any already-in-flight TCP binary frames for `seq = 7` arriving milliseconds later are discarded in `O(1)` at byte offset `1` without audible pops or state desync!
+2. **Self-Describing Sample Rate:** Kokoro-82M outputs `24000 Hz` PCM, Piper outputs `22050 Hz`, and Cartesia/ElevenLabs output `24000 Hz` or `44100 Hz`. Embedding `uint16LE sampleHz` lets `PcmPlaybackScheduler` construct the exact `AudioBuffer` rate without extra handshake state.
+
+#### JSON Control Frames (`isBinary === false`)
+
+```ts
+// Client -> Server
+export type WsClientMessage =
+  | { type: 'workspace.sync'; clientRevision: number; patch: WorkspacePatch }
+  | { type: 'workspace.flush_ack'; turnId: string; clientRevision: number; patch?: WorkspacePatch; whiteboardPngBase64?: string }
+  | { type: 'chat.send'; clientTurnId: string; text: string; patch?: WorkspacePatch; whiteboardPngBase64?: string }
+  | { type: 'voice.configure'; config: VoiceSessionConfig }
+  | { type: 'voice.ptt_start' }
+  | { type: 'voice.ptt_commit'; patch?: WorkspacePatch; whiteboardPngBase64?: string }
+  | { type: 'voice.barge_in'; reason: 'user_speech' | 'manual_stop_button' }
+  | { type: 'voice.playback_status'; playing: boolean; currentUtteranceSeq?: number }
+  | { type: 'session.pause_resume'; action: 'pause' | 'resume' }
+
+// Server -> Client
+export type WsServerMessage =
+  | { type: 'session.state'; interview: InterviewDto; missedTurns: TurnDto[]; activeStreamBuffer?: string; serverRevision: number }
+  | { type: 'workspace.request_flush'; turnId: string; needWhiteboardPng: boolean; deadlineMs: number }
+  | { type: 'voice.vad_status'; state: 'idle' | 'speaking' | 'thinking_hold'; speechProb?: number }
+  | { type: 'voice.transcript'; interim: boolean; text: string; turnId?: string }
+  | { type: 'turn.committed'; candidateTurn: TurnDto }
+  | { type: 'ai.turn_start'; turnId: string; utteranceSeq: number; providerId: string }
+  | { type: 'ai.text_delta'; turnId: string; delta: string }
+  | { type: 'ai.tts_sentence'; turnId: string; utteranceSeq: number; spokenText: string }
+  | { type: 'ai.turn_complete'; turn: TurnDto }
+  | { type: 'ai.turn_interrupted'; turnId: string; partialText: string }
+  | { type: 'phase.tick'; phase: string; elapsedMs: number; remainingMs: number; nudge?: string }
+  | { type: 'error'; code: ErrorCode; message: string; recoverable: boolean }
+```
+
+---
+
+## 5. Orchestrator & State Machine Design
+
+### 5.1 Turn Coordinator State Machine (`InterviewCoordinator`)
+
+Each active interview holds one in-memory `InterviewCoordinator` instance keyed by `interviewId`:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle
+    Idle --> ReceivingSpeech : VAD speech_start / PTT start
+    ReceivingSpeech --> ThinkingHold : Silence > 300ms (holding up to 1350ms / +650ms clause hold)
+    ThinkingHold --> ReceivingSpeech : Speech resumes before hangover expires
+    ThinkingHold --> CollectingContext : Hangover expired / PTT commit
+    Idle --> CollectingContext : chat.send (Text Turn)
+
+    CollectingContext --> StreamingAi : Parallel STT + Workspace FlushBarrier resolved
+    StreamingAi --> Idle : ai.turn_complete & TTS queue drained
+    StreamingAi --> AbortingTurn : voice.barge_in / manual stop
+    AbortingTurn --> ReceivingSpeech : Barge-in via user speech (AbortController fired, TTS cleared)
+    AbortingTurn --> Idle : Manual stop button
+```
+
+### 5.2 Declarative `RoundBlueprint` Interface (`backend/src/rounds/types.ts`)
+
+```ts
+export interface PhaseDefinition {
+  id: string
+  label: string
+  /** Fraction of total duration [0..1] when this phase normally starts */
+  startFraction: number
+  endFraction: number
+  interviewerDirective: string
+}
+
+export interface RoundBlueprint<TConfig> {
+  readonly roundType: RoundType
+  readonly displayName: string
+  readonly configSchema: z.ZodType<TConfig>
+  readonly defaultConfig: TConfig
+
+  buildInitialWorkspace(problem: ProblemRecord | null, config: TConfig): WorkspaceState
+  getPhases(config: TConfig): PhaseDefinition[]
+  buildSystemPrompt(params: {
+    config: TConfig
+    problem: ProblemRecord | null
+    voiceActive: boolean
+  }): string
+
+  /** Extracts round-specific structured XML context + determines if PNG attachment is needed */
+  extractTurnContext(params: {
+    config: TConfig
+    previousSentSnapshot: WorkspaceSnapshot | null
+    currentSnapshot: WorkspaceSnapshot
+    latestExecution: ExecutionRun | null
+    lastSentExecutionId: string | null
+  }): TurnWorkspaceContext
+
+  /** Optional mid-interview twist (e.g., LLD extensibility requirement at 65% elapsed time) */
+  getMidRoundTwistDirective?(config: TConfig, problem: ProblemRecord | null): string | null
+
+  getEvaluationRubric(config: TConfig): RubricDimensionSpec[]
+}
+```
+
+#### Mid-Round Twist Injection Logic (LLD & HLD)
+When `config.extensibilityTwist === true` and `!interview.twistInjected`:
+- Checked at the start of `CollectingContext` when `elapsedActiveMs / totalDurationMs >= 0.62` AND the candidate is not currently stuck on a `Compile Error` (`latestExecution?.verdict !== 'Compile Error'`).
+- Injects a one-time `<interviewer_twist_directive>` into that turn's prompt envelope and sets `twist_injected = 1` in SQLite.
+
+---
+
+## 6. Low-Level Design: Pluggable AI Provider Subsystem
+
+```mermaid
+classDiagram
+    class InterviewerAiProvider {
+        <<interface>>
+        +id: AiProviderId
+        +checkAvailability() Promise~ProviderHealth~
+        +createProviderSession(workspaceDir: string, systemPrompt: string) Promise~string~
+        +streamTurn(params: StreamTurnParams) AsyncIterable~AiStreamEvent~
+        +generateStructuredJson~T~(params: StructuredEvalParams) Promise~T~
+        +disposeSession(interviewId: string) Promise~void~
+    }
+
+    class ClaudeCliProvider {
+        -workers: Map~string, WarmClaudeWorker~
+        -spawnOrAttachWorker()
+        -writeNdjsonTurn()
+    }
+
+    class CursorCliProvider {
+        -writeWorkspaceRules()
+        -runPrintStreamTurn()
+        -shouldEmitAssistantDelta()
+    }
+
+    class BaseSdkAiProvider {
+        <<abstract>>
+        #hydrator: ConversationHydrator
+        +streamTurn()
+    }
+
+    InterviewerAiProvider <|.. ClaudeCliProvider
+    InterviewerAiProvider <|.. CursorCliProvider
+    InterviewerAiProvider <|.. BaseSdkAiProvider
+    BaseSdkAiProvider <|-- AnthropicApiProvider
+    BaseSdkAiProvider <|-- OpenAiApiProvider
+    BaseSdkAiProvider <|-- OllamaLocalProvider
+```
+
+### 6.1 Safe NDJSON Stream Parser (`backend/src/ai/ndjsonStream.ts`)
+
+Both `claude` and `cursor-agent` emit NDJSON over `stdout`. Naive `chunk.toString().split('\n')` fails in two ways in production:
+1. Multi-byte UTF-8 codepoints split across OS pipe `64 KiB` `Buffer` boundaries produce replacement characters (`\uFFFD`).
+2. Large `result` frames can exceed small line buffers, while unbounded buffers risk OOM on runaway output.
+
+**Design of `NdjsonLineReader`:**
+- Uses Node's `StringDecoder('utf8')` to decode `Buffer` chunks safely across multi-byte boundaries.
+- Accumulates until `\n`, enforcing `MAX_LINE_BYTES = 16 * 1024 * 1024` (16 MiB).
+- Parses each non-empty trimmed line via `JSON.parse` inside a `try/catch`; non-JSON diagnostic lines (if any leak before CLI stream-json guard initializes) are logged at `debug` level without crashing the turn stream.
+
+### 6.2 `ClaudeCliProvider` Detailed Design
+
+1. **Process Lifecycle (`WarmClaudeWorker`):**
+   - Binary resolved once via `resolveExecutable('claude')` (`os.userInfo().shell -ic 'command -v claude'`).
+   - On first turn of an interview, spawns in `cwd = sessionWorkspaceDir`:
+     ```ts
+     const args = [
+       '-p',
+       '--input-format', 'stream-json',
+       '--output-format', 'stream-json',
+       '--include-partial-messages',
+       '--verbose',
+       hasExistingTranscript ? '--resume' : '--session-id', providerSessionId,
+       '--permission-mode', 'plan',
+       '--tools', 'Read',
+       '--disable-slash-commands',
+       '--system-prompt', systemPrompt,
+       ...(model ? ['--model', model] : []),
+     ]
+     ```
+   - `hasExistingTranscript` reuses `claude-workbench`'s exact check: scans `~/.claude/projects/*/${providerSessionId}.jsonl` so a fresh UUID uses `--session-id` while a server-restarted interview uses `--resume` (preventing `claude`'s `"No conversation found"` immediate exit).
+   - **Idle Reaper:** A background timer closes `worker.stdin` (causing clean exit `rc=0` in ~0.4s) after `15 minutes` of inactivity; if the candidate resumes later, the worker transparently respawns with `--resume <providerSessionId>`.
+2. **Turn Write & Multimodal Image Framing:**
+   - Writes one NDJSON line to `worker.stdin`:
+     ```ts
+     const contentBlocks: unknown[] = [{ type: 'text', text: params.assembledUserPrompt }]
+     for (const att of params.attachments ?? []) {
+       contentBlocks.push({
+         type: 'image',
+         source: { type: 'base64', media_type: att.mimeType, data: att.base64Data },
+       })
+     }
+     worker.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: contentBlocks } }) + '\n')
+     ```
+3. **Stream Event State Machine:**
+   - Listens to `NdjsonLineReader` for the active turn:
+     - `msg.type === 'stream_event'` & `msg.event?.type === 'content_block_delta'`:
+       - `delta.type === 'text_delta'` → yields `{ type: 'text_delta', delta: delta.text }`, appends to `accumulatedText`.
+       - `delta.type === 'thinking_delta'` → yields `{ type: 'thinking_delta', delta: delta.thinking }`.
+     - `msg.type === 'result'`:
+       - If `msg.is_error`: yields `{ type: 'error', code: 'AI_PROVIDER_ERROR', message: msg.result || 'Claude CLI error', recoverable: true }`.
+       - Else: yields `{ type: 'turn_complete', fullText: msg.result || accumulatedText, usage: ... }` and resolves the generator!
+4. **Barge-In Cancellation:**
+   - When `params.signal` aborts mid-turn, `WarmClaudeWorker` kills the child process (`SIGTERM`), removes itself from `this.workers`, and yields—the next turn seamlessly spawns a fresh warm worker with `--resume <providerSessionId>`! This avoids half-drained NDJSON frames from the cancelled turn leaking into the next turn's pipe.
+5. **Structured Scorecard Evaluation:**
+   - Runs a one-shot headless call:
+     `claude -p "<EvaluationPrompt>" --resume <providerSessionId> --permission-mode plan --tools "" --output-format json --json-schema '<ScorecardJsonSchema>'`
+   - Parses `structured_output` directly and validates with `InterviewScorecardSchema.parse()`.
+
+### 6.3 `CursorCliProvider` Detailed Design
+
+1. **Session Initialization (`createProviderSession`):**
+   - Executes `<cursorAgentBin> create-chat` via login shell and extracts UUID (`/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i`).
+   - Writes `<sessionWorkspaceDir>/.cursor/rules/interviewer.mdc`:
+     ```markdown
+     ---
+     description: Core AI Interviewer persona and strict non-spoiler rules
+     alwaysApply: true
+     ---
+     <Rendered System Prompt for Round + Config + Problem Guide>
+     ```
+2. **Per-Turn Execution (`streamTurn`):**
+   - If `params.attachments` includes a whiteboard PNG, writes it atomically (`writeFileSync(tmp) -> renameSync`) to `<sessionWorkspaceDir>/.context/whiteboard-latest.png` and appends a pointer inside `<whiteboard_visual>` in `assembledUserPrompt`.
+   - Spawns `<cursorAgentBin>` directly via `child_process.spawn` (no shell interpolation of candidate prompt!):
+     ```ts
+     const args = [
+       '-p', params.assembledUserPrompt,
+       '--resume', params.providerSessionId,
+       '--workspace', params.sessionWorkspaceDir,
+       '--trust',
+       '--mode', 'ask',
+       '--output-format', 'stream-json',
+       '--stream-partial-output',
+       ...(params.model ? ['--model', params.model] : []),
+     ]
+     ```
+3. **Exact Partial-Output Deduplicator:**
+   ```ts
+   function extractCursorTextDelta(evt: Record<string, any>): string | null {
+     if (evt.type !== 'assistant') return null
+     // Verified Cursor CLI stream-json contract:
+     // - timestamp_ms present & model_call_id absent => genuine live delta
+     // - model_call_id present => pre-tool buffered flush (duplicate)
+     // - timestamp_ms absent => end-of-turn buffered flush (duplicate)
+     if (!('timestamp_ms' in evt) || 'model_call_id' in evt) return null
+     const blocks = evt.message?.content
+     if (!Array.isArray(blocks)) return null
+     return blocks.filter((b) => b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('')
+   }
+   ```
+4. **Barge-In Cancellation:**
+   - `params.signal.addEventListener('abort', () => killProcessGroup(child))` (`SIGTERM` followed by `SIGKILL` fallback after `1500ms`).
+
+### 6.4 Future API-Key Providers (`BaseSdkAiProvider` & `ConversationHydrator`)
+
+When API keys are added (`AnthropicApiProvider`, `OpenAiApiProvider`, `GeminiApiProvider`, `OllamaLocalProvider`):
+- Unlike CLI providers (which maintain transcript state on disk under `providerSessionId`), stateless HTTP Chat Completion / Messages APIs require sending `messages[]` on each request.
+- **`ConversationHydrator` Sliding-Window Strategy:**
+  - Turns `0 .. N-3`: Includes candidate raw message + compact `<workspace_diff>` only + interviewer response (omitting stale base64 PNGs and redundant full-file dumps).
+  - Turns `N-2 .. N` (most recent 2 turns): Includes full materialized active files + latest whiteboard PNG attachment.
+  - Keeps prompt token growth **linear in conversation text, `O(1)` in codebase/image size**, maximizing prompt-cache hit rates on Anthropic/OpenAI!
+
+---
+
+## 7. Multimodal Context Engine & Excalidraw Semantic Parser
+
+### 7.1 Two-Tier Workspace Synchronization & `FlushBarrier`
+
+```ts
+export class LiveWorkspaceCache {
+  private states = new Map<string, WorkspaceState>()
+  private pendingFlushes = new Map<string, {
+    resolve: (res: FlushPayload) => void
+    timer: NodeJS.Timeout
+  }>()
+
+  applyPatch(interviewId: string, patch: WorkspacePatch): WorkspaceState { /* merges files/notes/elements & bumps revision */ }
+
+  /** Called when server-side VAD confirms speech_end */
+  requestImmediateFlush(
+    interviewId: string,
+    sendWs: (msg: WsServerMessage) => void,
+    timeoutMs = 250,
+  ): Promise<WorkspaceState> {
+    const turnId = randomUUID()
+    const current = this.states.get(interviewId)!
+    const needPng = current.whiteboardSceneVersion !== current.lastPngSceneVersion
+
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.pendingFlushes.delete(turnId)
+        resolve(this.states.get(interviewId)!) // Graceful fallback to Tier-1 debounced state
+      }, timeoutMs)
+
+      this.pendingFlushes.set(turnId, {
+        timer,
+        resolve: (payload) => {
+          clearTimeout(timer)
+          if (payload.patch) this.applyPatch(interviewId, payload.patch)
+          if (payload.whiteboardPngBase64) this.storeWhiteboardPng(interviewId, payload.whiteboardPngBase64)
+          resolve(this.states.get(interviewId)!)
+        },
+      })
+
+      sendWs({ type: 'workspace.request_flush', turnId, needWhiteboardPng: needPng, deadlineMs: timeoutMs })
+    })
+  }
+}
+```
+*Latency Impact:* While `requestImmediateFlush` completes a `~5–30ms` localhost WebSocket RTT (plus `~40ms` offscreen canvas PNG export only when the whiteboard changed), the backend **simultaneously** runs STT inference (`~120–250ms`) via `Promise.all([sttPromise, flushPromise])`. Net added wall-clock latency: **`0 ms`**.
+
+### 7.2 Excalidraw Semantic Graph Extraction Algorithm (`excalidrawParser.ts`)
+
+Candidates in HLD interviews frequently draw fast: sometimes they bind arrows cleanly to shapes; other times an arrow visually starts/ends `10px` outside a box without snapping `startBinding`, or they place a text label *inside* a rectangle without double-clicking to bind `containerId`. Our parser handles **both bound and unbound geometry**:
+
+```ts
+export interface SemanticTopology {
+  nodes: { id: string; shortId: string; kind: string; label: string; parentFrame?: string }[]
+  edges: { fromId: string; toId: string; label?: string; bidirectional: boolean }[]
+  freeNotes: string[]
+}
+```
+
+**Step-by-Step Extraction Algorithm:**
+1. **Filter Active Elements:** Keep `el` where `!el.isDeleted`. Partition into `containers` (`rectangle`, `ellipse`, `diamond`, `image`), `frames` (`frame`), `connectors` (`arrow`, `line`), and `texts` (`text`).
+2. **Resolve Node Labels (Bound + Geometric Containment Fallback):**
+   - If `textEl.containerId` references a container `C`, attach `textEl.text` to `C`.
+   - Else if `textEl`'s center `(x + w/2, y + h/2)` lies strictly inside a container `C`'s bounding box (choosing smallest area `C` if nested) and `textEl` is `< 80` chars, attach `textEl.text` as `C`'s label; otherwise record `textEl.text` in `freeNotes`.
+3. **Resolve Frame / Cluster Grouping:**
+   - Assign `parentFrame` via `el.frameId` or bounding-box center containment inside any `frame` or large dashed boundary rectangle.
+4. **Resolve Directed Edges (Bound + `28px` Endpoint Proximity Fallback):**
+   - For each `arrow`:
+     - World start point `P_start = (arrow.x + pts[0][0], arrow.y + pts[0][1])`, end point `P_end = (arrow.x + pts[last][0], arrow.y + pts[last][1])`.
+     - `sourceNode = arrow.startBinding?.elementId ?? findNearestContainerWithin(P_start, containers, 28)`.
+     - `targetNode = arrow.endBinding?.elementId ?? findNearestContainerWithin(P_end, containers, 28)`.
+     - Arrow label resolved via bound `text` (`containerId === arrow.id`) or nearest unbound short text within `24px` of arrow midpoint.
+     - Check `arrow.startArrowhead` & `arrow.endArrowhead` for directionality (`-->` vs `<-->`).
+5. **Compute Topology Diff (`diffTopologies(prev, curr)`):**
+   - Produces deterministic human-readable change bullets (`+ Added component: [n4] Redis Cache`, `+ Connected: [n2] Order Service --"cache-aside"--> [n4] Redis Cache`, `- Removed edge: [n2] -> [n3]`).
+
+### 7.3 Assembled Per-Turn Prompt Envelope (`promptAssembler.ts`)
+
+Every candidate turn sends a crisp, machine-scannable XML envelope to the AI Provider:
+
+```xml
+<interview_turn turn_index="6" phase="Core Implementation" elapsed="18m" remaining="27m">
+  <round_constraints mode="lld" code_expectation="skeleton_and_core" concurrency="executable_stress_test" />
+
+  <workspace_delta revision="14" previous_revision="11">
+    <modified_files>
+      <file path="src/SeatLockManager.java" status="modified">
+        <diff>
+@@ -18,6 +18,14 @@ public class SeatLockManager {
++    public boolean lockSeat(String seatId, String userId) {
++        if (locks.containsKey(seatId)) return false;
++        locks.put(seatId, new LockEntry(userId, Instant.now()));
++        return true;
++    }
+        </diff>
+        <current_numbered_code>
+   1 | package src;
+   ...
+  22 |     }
+        </current_numbered_code>
+      </file>
+    </modified_files>
+    <unchanged_files>
+      src/Seat.java (24 lines), src/BookingService.java (41 lines - 2 empty TODO stub methods allowed)
+    </unchanged_files>
+  </workspace_delta>
+
+  <execution_result status="new_since_last_turn" run_kind="concurrency_stress" verdict="Race Detected" duration_ms="412">
+    AssertionError: 2 threads simultaneously acquired lock on seat 'A1' (expected 1 winner, got 2).
+  </execution_result>
+
+  <candidate_utterance input_mode="voice">
+    I ran the stress test and saw two threads acquired the same seat lock. I'm thinking of switching HashMap to ConcurrentHashMap and using putIfAbsent.
+  </candidate_utterance>
+</interview_turn>
+```
+
+---
+
+## 8. Code Execution & Concurrency Stress Harness Subsystem
+
+### 8.1 Pluggable `CodeRunner` Contract (`backend/src/execution/types.ts`)
+
+```ts
+export interface ExecutionRequest {
+  language: SupportedLanguage
+  files: { name: string; content: string }[]
+  entryFile: string
+  stdin?: string
+  compileTimeoutMs: number       // Default: 10_000 ms
+  runTimeoutMs: number           // Default: 3_000 ms (DSA), 8_000 ms (LLD concurrency)
+  memoryLimitBytes: number       // Default: 256 MiB (512 MiB for JVM)
+  compilerFlags?: string[]       // e.g. ['-fsanitize=thread', '-O1'] for C++, ['-race'] for Go
+}
+
+export interface RawExecutionOutput {
+  compileExitCode?: number
+  compileStderr?: string
+  runExitCode: number
+  stdout: string
+  stderr: string
+  timedOut: boolean
+  oomKilled: boolean
+  durationMs: number
+}
+```
+
+### 8.2 Harness Construction Across DSA & LLD Modes
+
+1. **DSA Harness (`harnessBuilder.ts`):**
+   - *Sample / Hidden Test Mode:* Rather than spawning `K` separate containers for `K` test cases (which costs `K * JVM_startup`), `harnessBuilder` generates a single wrapper runner (`__runner__.py` / `Runner.java` / `runner.cpp`) that executes all test cases in one container invocation, recording per-case JSON verdicts separated by a random per-run delimiter boundary token (`__IP_CASE_8f3a__`) so candidate `print()` debug logs (`stdout`) stay cleanly separated from return-value comparisons!
+2. **LLD `skeleton_and_core` Mode:**
+   - Starter files define interfaces and empty default methods (`throw new UnsupportedOperationException("TODO")` / `pass`).
+   - Test suite is partitioned into `@CoreTest` (executed and required) vs `@OptionalHelperTest` (skipped when `codeExpectation === 'skeleton_and_core'`).
+3. **LLD `executable_stress_test` Concurrency Mode:**
+   - Problem bank includes a deterministic high-contention stress driver using synchronization barriers:
+     - *Java:* `CyclicBarrier(64)` releasing 64 threads simultaneously against candidate's manager class across 500 iterations, checking safety invariants (e.g., `wonCount === 1`, zero `ConcurrentModificationException`, zero lost updates) + `ThreadMXBean.findDeadlockedThreads()` watchdog thread!
+     - *Go:* `go test -race -timeout 6s ./...`
+     - *C++:* `g++ -std=c++20 -pthread -fsanitize=thread -g ...`
+     - *Python:* `ThreadPoolExecutor(max_workers=32)` + `threading.Barrier(32)` stress assertions.
+
+---
+
+## 9. Voice Pipeline DSP, VAD & TTS Streaming Design
+
+### 9.1 Browser Audio Engine (`frontend/src/services/audioEngine.ts`)
+
+1. **Microphone Capture & `AudioWorklet` Downsampling (`mic-pcm-processor.js`):**
+   - Requests stream via:
+     ```ts
+     navigator.mediaDevices.getUserMedia({
+       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
+     })
+     ```
+   - `MicPcmProcessor` runs on the dedicated Web Audio rendering thread (`128` samples per render quantum):
+     - Applies a simple boxcar anti-aliasing filter + fractional index decimation from `sampleRate` (`48000` or `44100`) to `16000 Hz`.
+     - Clamps Float32 `[-1, 1]` → `Int16LE` (`s < 0 ? s * 0x8000 : s * 0x7FFF`).
+     - Accumulates `1024` output samples (`64 ms` = `2048` bytes), prepends `0x01` header byte (`2049` bytes `ArrayBuffer`), and transfers (`postMessage(buf, [buf])` zero-copy `Transferable`) to main thread → `ws.send(buf)`.
+2. **Gapless TTS Playback & `<20ms` Barge-In Flush (`PcmPlaybackScheduler`):**
+   - Maintains `activeSources = new Set<AudioBufferSourceNode>()`, `nextStartTime = 0`, and `minAcceptedSeq = 0`.
+   - On incoming `0x02` binary frame:
+     - Reads `utteranceSeq = view.getUint32(1, true)` and `sampleHz = view.getUint16(5, true)`.
+     - If `utteranceSeq < minAcceptedSeq`, **drops immediately**.
+     - Converts `Int16LE` → `Float32Array`, creates `audioCtx.createBuffer(1, samples.length, sampleHz)`, schedules `source.start(Math.max(audioCtx.currentTime + 0.025, nextStartTime))`, and advances `nextStartTime += audioBuffer.duration`.
+     - Emits `{ type: 'voice.playback_status', playing: true }` when `activeSources.size` transitions `0 -> 1`, and `playing: false` when the final source's `onended` drains the set.
+   - **On `flushForBargeIn(nextMinSeq)`:**
+     - Sets `minAcceptedSeq = nextMinSeq`, iterates `activeSources` calling `source.stop()` + `source.disconnect()`, clears the set, and resets `nextStartTime = 0`. Audio halts in **`< 20ms`**.
+
+### 9.2 Backend Voice Controller (`backend/src/voice/voiceTurnController.ts`)
+
+1. **Silero VAD v5 + Acoustic Echo Guard + Thinking-Pause Hangover:**
+   - Incoming `1024`-sample (`64ms`) `16kHz` frames are sliced into two `512`-sample (`32ms`) windows required by Silero VAD v5 ONNX.
+   - **Echo-Aware Thresholds:**
+     - Normal listening (`clientPlaying === false`): `enterThreshold = 0.50`, `exitThreshold = 0.35`, `confirmFrames = 2` (`64ms`).
+     - While AI is speaking (`clientPlaying === true`): `enterThreshold = 0.78`, `confirmFrames = 5` (`160ms` sustained speech) to reject speaker-to-mic bleed while catching real human barge-in within `<200ms`!
+   - **End-of-Turn Hangover:**
+     - Pre-speech ring buffer retains the prior `320ms` (`10` windows) so leading consonants (`"So"`, `"Can"`, `"What"`) are never clipped!
+     - Once silence begins after speech, enters `thinking_hold` for `vadSilenceMs` (default `1350ms`).
+     - When `1350ms` elapses, runs fast STT on accumulated `Int16Array`. If the trimmed transcript ends with an incomplete-thought token (`/(\b(and|or|but|because|so|if|when|where|with|like|for|to|uh|um))$/i`), extends hold once by `+650ms`; if the candidate speaks again during that window, seamlessly concatenates audio into the **same** turn!
+2. **STT CS-Jargon Prompt Conditioning:**
+   - When calling `whisper.cpp` (`POST /inference`) or Moonshine, passes round-specific vocabulary priming (`initial_prompt: "Software engineering interview: Big-O, O(N log N), DFS, BFS, Dijkstra, Memoization, Idempotency, ConcurrentHashMap, ReadWriteLock, Kafka, Redis, Sharding, Consistent Hashing, Quorum, CQRS, gRPC, PostgreSQL"`), dramatically cutting mis-transcriptions of technical terms.
+3. **Streaming `SentenceChunker` → `SpeechSanitizer` → Ordered `TtsQueue`:**
+   - `SentenceChunker` buffers incoming `ai.text_delta` tokens:
+     - Splits at sentence terminators (`/[.?!]+(?=\s|$)/` or `\n\n`), ignoring common abbreviations (`e.g.`, `i.e.`, `vs.`, `Dr.`, `Mr.`, `Fig.`, decimal numbers `99.9%`).
+     - For **ultra-low first-audio latency**, the *very first* chunk of a turn may split at a clause delimiter (`, `, ` — `, `: `) once `>= 45` characters have accumulated; subsequent chunks split on full sentences for natural prosody!
+   - `SpeechSanitizer` transforms raw LLM markdown before TTS:
+     - Replaces fenced code blocks (` ```...``` `) with `"I've shared a brief snippet in the chat."` (though the interviewer prompt already avoids code dumps).
+     - Unwraps inline backticks and bold/italic markers.
+     - Rewrites `O(n^2)` → `"big O of n squared"`, `O(n log n)` → `"big O of n log n"`, `O(1)` → `"big O of 1"`, `p99` → `"P ninety-nine"`, `SQL` → `"sequel"` / `API` / `QPS`.
+   - `TtsQueue` synthesizes sentences sequentially through `KokoroOnnxTts` (`kokoro-js` with `dtype: 'q8'`, default voice `af_heart` or `am_michael`) and streams `0x02` binary PCM chunks over WebSocket while checking `abortSignal.aborted` before every chunk.
+
+---
+
+## 10. Frontend State Isolation & UI Component Architecture
+
+```mermaid
+flowchart LR
+    WS["interviewSocket.ts\n(ManagedSocket)"]
+    AE["audioEngine.ts\n(Web Audio + Worklet)"]
+
+    subgraph Zustand["Isolated Zustand Stores (Selector-Scoped)"]
+        CS["useChatStreamStore\n(turns[], streamingDraft)"]
+        WS_S["useWorkspaceStore\n(files, activeFile, console, wbSceneVersion)"]
+        VS["useVoiceStore\n(vadState, interimTranscript, ttsPlaying)"]
+    end
+
+    subgraph Panels["Memoized Workspace Panels (react-resizable-panels)"]
+        Monaco["MonacoIdePanel\n(Uncontrolled model ref + 600ms debounce)"]
+        Excal["ExcalidrawBoard\n(Imperative excalidrawAPI ref)"]
+        ChatUI["InterviewChatPanel\n+ VoiceControlBar"]
+    end
+
+    WS -->|ai.text_delta / turn| CS
+    WS -->|voice.vad / transcript| VS
+    WS -->|0x02 Binary PCM| AE
+    AE -->|0x01 Binary PCM| WS
+    CS --> ChatUI
+    VS --> ChatUI
+    Monaco -->|600ms debounced patch| WS_S
+    Excal -->|600ms debounced elements| WS_S
+    WS_S -->|workspace.sync| WS
+    WS -->|workspace.request_flush| Excal
+```
+
+### Key Frontend Performance Decisions
+1. **Uncontrolled Refs for Heavy Editors:**
+   - Neither Monaco (`editorRef.current.getValue()`) nor Excalidraw (`excalidrawApiRef.current.getSceneElements()`) is driven via React controlled `value` props on every keystroke/pointer-move.
+   - Edits update a mutable ref immediately (so Tier-2 `workspace.request_flush` always reads the exact `0ms`-fresh content synchronously!) and trigger a `600ms` debounced `workspace.sync` dispatch.
+2. **Off-Critical-Path Whiteboard Rasterization:**
+   - Excalidraw PNG export (`exportToBlob({ elements, appState: { exportWithDarkMode: false, exportScale: 1 }, maxWidthOrHeight: 1280, mimeType: 'image/webp', quality: 0.82 })`) is **never** run during drawing—it executes **only** when a turn is committed AND `sceneVersion !== lastExportedSceneVersion`.
+
+---
+
+## 11. Error Handling, Resilience & Security Matrix
+
+| Failure / Edge Scenario | Detection | Recovery & System Behavior |
+|---|---|---|
+| **Laptop Sleep / Transient Wi-Fi Drop** | `ManagedSocket` `visibilitychange`/`online` listener + server `30s` `ping`/`pong` | Client reconnects with `?interviewId=<id>&lastTurnIndex=<n>`. Server sends `session.state` with any missed `turns`, `activeStreamBuffer` (if AI is still mid-turn!), and accurate `elapsedActiveMs`. |
+| **Claude / Cursor CLI Crashes Mid-Turn** | Non-zero `close` event before `type: "result"` frame | `InterviewCoordinator` marks turn failed (not persisted as empty AI turn), emits recoverable `error` frame with one-click **"Retry Last Turn"**, and respawns CLI with `--resume <providerSessionId>`. |
+| **CLI Binary Missing or Unauthenticated** | `GET /api/v1/health/capabilities` runs `<bin> --version` & auth check at boot | Setup UI disables unavailable provider with actionable inline command (`claude auth login` or `cursor agent login`). |
+| **Piston Docker Container Not Running** | Connection refused on `POST ${IP_PISTON_URL}/api/v2/execute` (default `http://127.0.0.1:5003`) | Returns clear `SANDBOX_UNAVAILABLE` toast offering `docker compose up -d piston` instruction or explicit user toggle to `LocalDevRunner` (for supported host languages) or `Dry-Run Mode`. |
+| **Local STT / TTS Engine Failure** | Timeout or error in `SttProvider` / `TtsProvider` | Chat text stream continues uninterrupted! Voice degrades gracefully to Browser `SpeechRecognition` / `speechSynthesis` or Text-Only mode with non-blocking banner. |
+| **Path Traversal in Multi-File LLD** | Candidate creates/renames file like `../../etc/passwd` | `WorkspacePatchSchema` strictly validates relative POSIX paths (`^[a-zA-Z0-9_./-]+$`, rejects `..`, leading `/`, null bytes, max `30` files, max `256 KB` per file) and verifies `path.resolve(workspaceRoot, relPath).startsWith(workspaceRoot + path.sep)`. |
+| **Localhost WebSocket Cross-Site Hijacking (CSWSH)** | Malicious webpage opens `ws://localhost:<IP_BACKEND_PORT>/ws` | `wsHub.ts` validates `req.headers.origin` on HTTP `upgrade` against `config.allowedOrigins`, which is **derived from the same `.env` ports** (`http://localhost:${IP_FRONTEND_PORT}`, `http://127.0.0.1:${IP_FRONTEND_PORT}`, plus the backend's own origin), rejecting foreign origins with `403 Forbidden`. Because it is derived, changing a port in `.env` can never leave a stale hard-coded origin behind. |
+| **Port Already In Use** (e.g. `claude-workbench` or a second instance running) | `EADDRINUSE` from `server.listen`, or Vite `strictPort` failure | Process exits immediately (non-zero) with an actionable message naming the env var (`Port 5001 (IP_BACKEND_PORT) is already in use — edit .env or stop the other process`). Never silently falls back to a random/next port, which would desync the Vite proxy target and CORS/WS origin allow-list. |
+
+---
+
+## 12. Observability & Structured Logging
+
+- **Logger:** `pino` structured JSON logger (`level` configurable via `LOG_LEVEL`, defaulting to `info`; no `console.log` noise in production).
+- **Redaction:** Automatically redacts `settings.apiKeys.*` and truncates base64 image payloads in debug logs (`[base64 image: 84.2 KB]`).
+- **Per-Turn Latency Waterfall Telemetry:** Every `turns.metrics_json` records:
+  - `sttMs` (end-of-speech → final transcript)
+  - `flushMs` (workspace flush barrier RTT)
+  - `ttftMs` (AI prompt dispatch → first `text_delta`)
+  - `ttsFirstAudioMs` (first sentence chunk → first `0x02` PCM frame)
+  - `totalTurnMs` (end-of-speech / chat send → `turn_complete`)
+  Displayed optionally in a developer diagnostics pill in the UI header to tune voice/CLI performance.
+
+---
+
+## 13. Testing & Verification Strategy
+
+All tests run deterministically via **Vitest** (unit + integration) and **Playwright** (E2E) with zero `sleep`-based flakiness:
+
+1. **AI CLI Stream Parser & Adapter Unit Tests (`backend/src/ai/__tests__/`):**
+   - Replay real captured NDJSON fixtures (`claude-stream-partial.ndjson`, `cursor-stream-partial-with-duplicates.ndjson`, `truncated-utf8-boundary.ndjson`, `mid-stream-crash.ndjson`) through a mock child process `PassThrough` stream.
+   - Assert exact deduplicated `text_delta` sequences, `16 MiB` line handling, and clean `SIGINT`/`SIGTERM` barge-in teardown.
+2. **Excalidraw Semantic Parser & Diff Engine Tests (`backend/src/context/__tests__/`):**
+   - Fixture scenes covering: bound labels, unbound floating labels inside shapes, proximate unbound arrows (`20px` gap), nested frames, deleted elements (`isDeleted: true`), and multi-turn graph diffs.
+3. **Voice Pipeline Deterministic Tests (`backend/src/voice/__tests__/`):**
+   - Synthetic `16kHz` PCM fixtures (speech + `900ms` thinking pause + speech vs. speech + `1400ms` end-of-turn silence; trailing `"because"` incomplete-clause hold; echo-guard rejection during `clientPlaying = true`).
+   - `SentenceChunker` & `SpeechSanitizer` edge-case matrix (fenced code blocks, `e.g.` abbreviations, `O(N log N)` rewrites).
+4. **Sandbox Harness Integration Tests (`backend/src/execution/__tests__/`):**
+   - DSA: Accepted, Wrong Answer, Compile Error, Infinite Loop (`TLE`), Runaway stdout (`64KB` cap).
+   - LLD Concurrency: Known thread-unsafe `HashMap` booking implementation (`verdict === 'Race Detected'`) vs thread-safe `ConcurrentHashMap` / lock implementation (`verdict === 'Accepted'`).
+5. **End-to-End Playwright Smoke Suite (`e2e/`):**
+   - Drives a stubbed deterministic `MockAiProvider` over real WebSockets to verify DSA code+output capture, LLD multi-file sync, HLD Excalidraw topology + PNG flush, reconnect catch-up, and Scorecard timeline replay in CI without requiring live CLI auth tokens.

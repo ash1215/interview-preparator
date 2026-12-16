@@ -1,0 +1,289 @@
+# interview-preparator — Implementation Plan
+
+Companion docs: [`PRD.md`](./PRD.md) (what and why) · [`DESIGN.md`](./DESIGN.md) (how). Section references like `DESIGN §6.2` point into those files.
+
+## Ground rules for anyone (human or AI agent) continuing this work
+
+1. **Tick the checkbox in this file the moment a task is done**, and add a one-line note under it if you deviated from the plan. This file is the single source of truth for progress.
+2. **Work phases in order.** Each phase ends with a **Gate** — a concrete, runnable check. Do not start the next phase until the gate passes.
+3. **Read the referenced `DESIGN §` before writing code** for a task. If the design turns out to be wrong, fix `DESIGN.md` in the same change.
+4. **No hard-coded ports, hosts, or paths.** Everything comes from `backend/config/default.ts`, which reads the root `.env` (`DESIGN §2.3`). Frontend code contains no port numbers.
+5. **AI subprocesses are read-only.** `claude` runs with `--permission-mode plan --tools "Read"`, `cursor-agent` with `--mode ask`. Never loosen this to make a feature easier (`DESIGN §1`, `PRD §10`).
+6. **Candidate code is untrusted.** It only ever runs inside the sandbox runner, never in the backend process.
+7. **Tests ship with the code**, not after. Use recorded NDJSON/audio fixtures; no `sleep`-based tests.
+8. **Never build features against a live CLI/API in tests.** Everything has a deterministic mock (`MockAiProvider`, `FakeCodeRunner`, `FakeStt`, `FakeTts`).
+
+Legend: `[x]` done · `[ ]` todo · **Deps** = must be finished first · **Gate** = phase exit check.
+
+---
+
+## Phase 0 — Docs & repo bootstrap
+**Goal:** documents exist; an empty monorepo installs and both servers start on the `.env` ports.
+
+- [x] `P0.1` Write `PRD.md`
+- [x] `P0.2` Write `DESIGN.md`
+- [x] `P0.3` Add `.env.example` (ports `5001`–`5005`, `IP_` prefix) and `.gitignore`
+- [ ] `P0.4` Root `package.json` as npm workspace (`shared`, `backend`, `frontend`); `tsconfig.base.json` with `@ip/shared` path alias; Node `>=20` in `engines`
+- [ ] `P0.5` `shared/` package: `package.json`, `tsconfig.json`, empty `src/index.ts`; dependency on `zod` only
+- [ ] `P0.6` `backend/` package: `express`, `ws`, `better-sqlite3`, `drizzle-orm`, `dotenv`, `zod`, `pino`; dev: `typescript`, `tsx`, `vitest`, `@types/*`; scripts `dev` (`tsx watch`), `build`, `test`
+- [ ] `P0.7` `frontend/` package: `react`, `react-dom`, `vite`, `@vitejs/plugin-react`, `zustand`, `react-resizable-panels`, `@tanstack/react-query`; dev: `typescript`, `vitest`, `@testing-library/react`
+- [ ] `P0.8` Root scripts: `npm run dev` (both servers), `npm run build`, `npm test`, `npm run typecheck`, `npm run lint` (ESLint + Prettier)
+- [ ] `P0.9` `backend/config/default.ts`: Zod-validated config loaded from the **repo-root** `.env` via absolute path; derived values (`allowedOrigins`, `pistonUrl`, `sttUrl`, `ttsUrl`); duplicate-port check (`DESIGN §2.3`)
+- [ ] `P0.10` `backend/src/server.ts`: bare Express app + `GET /api/v1/health`; `listen(config.backendPort, config.bindHost)`; `EADDRINUSE` handler names the env var; graceful `SIGINT`/`SIGTERM`
+- [ ] `P0.11` `frontend/vite.config.ts`: `loadEnv` from repo root, `server.port = IP_FRONTEND_PORT`, **`strictPort: true`**, proxy `/api` and `/ws` (`ws: true`) to the backend port
+- [ ] `P0.12` `frontend` `App.tsx` that calls `/api/v1/health` through the proxy and shows the result
+- [ ] `P0.13` Unit tests for the config loader: defaults, overrides, shell-env-beats-`.env`, duplicate ports rejected, out-of-range port rejected
+- [ ] `P0.14` CI workflow (typecheck, lint, test) — optional, only if a remote exists
+
+**Gate:** `cp .env.example .env && npm install && npm run dev` serves the UI on `:5002`, the health call succeeds via the proxy; changing `IP_BACKEND_PORT` in `.env` and restarting moves it with **no source edit**; starting while `claude-workbench` runs causes no conflict; occupying a port produces the named-variable error.
+
+---
+
+## Phase 1 — Shared contracts & persistence
+**Deps:** Phase 0. **Goal:** typed contracts shared by both sides; SQLite initialised with migrations.
+
+- [ ] `P1.1` `shared/src/rounds.ts`: `RoundType`, Zod schemas + inferred types for `DsaRoundConfig`, `LldRoundConfig`, `HldRoundConfig` with the defaults from `PRD §3`
+- [ ] `P1.2` `shared/src/workspace.ts`: `VirtualFile`, `WorkspaceState`, `WorkspacePatch`, `ExecutionResult`; path validation schema (relative POSIX, no `..`, max 30 files, max 256 KB each) (`DESIGN §11`)
+- [ ] `P1.3` `shared/src/wsProtocol.ts`: `WsClientMessage` / `WsServerMessage` unions, binary frame constants (`0x01` mic, `0x02` TTS) and header encode/decode helpers (`DESIGN §4.1`)
+- [ ] `P1.4` `shared/src/apiTypes.ts`: DTOs, `DataEnvelope<T>`, `ErrorEnvelope`, `ErrorCode` enum
+- [ ] `P1.5` `shared/src/scorecard.ts`: `InterviewScorecard` Zod schema (also exported as JSON Schema for `--json-schema`)
+- [ ] `P1.6` Unit tests: binary header round-trips (incl. `utteranceSeq`, `sampleHz` endianness), path schema rejects traversal/null bytes/absolute paths
+- [ ] `P1.7` `backend/src/db/client.ts`: WAL pragmas, `foreign_keys=ON`, `busy_timeout`; data dir from `IP_DATA_DIR`
+- [ ] `P1.8` `backend/src/db/schema.ts` (Drizzle) for all tables in `DESIGN §3.1` + first migration; run migrations on boot
+- [ ] `P1.9` Repositories: `interviewRepo`, `turnRepo`, `snapshotRepo`, `executionRepo`, `evaluationRepo`, `problemRepo`, `settingsRepo`
+- [ ] `P1.10` Repository tests on an in-memory/temp SQLite: CRUD, `UNIQUE(interview_id, turn_index)` and `(interview_id, revision)`, cascade delete
+
+**Gate:** `npm test -w shared -w backend` green; the app boots, creates `~/.interview-preparator/data.db` (or `IP_DATA_DIR`), and re-boot is idempotent.
+
+---
+
+## Phase 2 — Backend skeleton: REST, WebSocket hub, capabilities
+**Deps:** Phase 1. **Goal:** a client can create an interview and hold a WebSocket to it; nothing AI yet.
+
+- [ ] `P2.1` Middleware: `zodValidator`, `errorHandler` (maps to `ErrorEnvelope`), `requestLogger` (pino, redacting)
+- [ ] `P2.2` `backend/src/ai/resolveExecutable.ts` — login-shell PATH resolver (`os.userInfo().shell -ic 'command -v …'`), honouring `IP_CLAUDE_BIN` / `IP_CURSOR_AGENT_BIN` (`DESIGN §6.2`)
+- [ ] `P2.3` `GET /api/v1/health/capabilities`: version/auth probe for `claude` and `cursor-agent`, sandbox reachability, STT/TTS availability, effective ports/URLs (no secrets)
+- [ ] `P2.4` Routes: `GET /rounds/blueprints`, `GET/POST /interviews`, `GET /interviews/:id`, `GET/PATCH /settings`
+- [ ] `P2.5` `wsHub.ts`: `ws` server on `/ws`, `interviewId` + `lastTurnIndex` params, **Origin check against `config.allowedOrigins`**, 30 s ping/pong heartbeat, separate handling of binary vs JSON frames, typed message dispatch
+- [ ] `P2.6` `session.state` on connect (interview, missed turns, active stream buffer, server revision)
+- [ ] `P2.7` Interview scratch directory creation (`interviews/<id>/{.context,workspace}`) with safe-path helpers; cleanup on delete
+- [ ] `P2.8` Tests: Origin rejection (403), heartbeat terminates dead sockets, malformed frame ignored, reconnect receives missed turns
+
+**Gate:** `wscat`/test client connects with a valid Origin and gets `session.state`; a foreign Origin is refused; capabilities endpoint reports the real `claude`/`cursor-agent` on this machine.
+
+---
+
+## Phase 3 — AI provider subsystem
+**Deps:** Phase 2. **Goal:** stream tokens from Claude CLI and Cursor Agent CLI behind one interface, plus a deterministic mock.
+
+- [ ] `P3.1` `ai/types.ts`: `InterviewerAiProvider`, `AiStreamEvent`, `StreamTurnParams`, `TurnAttachment` (`DESIGN §6`)
+- [ ] `P3.2` `ai/ndjsonStream.ts`: `NdjsonLineReader` using `StringDecoder`, 16 MiB line cap, tolerant of non-JSON lines
+- [ ] `P3.3` Capture **real fixtures** from the installed CLIs into `backend/src/ai/__fixtures__/` (claude partial stream, cursor partial stream with duplicate flushes, mid-stream crash, split UTF-8 boundary)
+- [ ] `P3.4` `ai/registry.ts` (`AiProviderRegistry`) + `MockAiProvider` (scripted deltas, controllable latency, abort support)
+- [ ] `P3.5` `claudeCliProvider.ts`: warm `stream-json` worker per interview, `--session-id` vs `--resume` (transcript existence check), read-only flags, image content blocks, per-turn result handling
+- [ ] `P3.6` Claude worker lifecycle: idle reaper (15 min, close stdin), respawn with `--resume`, abort = kill + respawn next turn, no zombie children on server shutdown
+- [ ] `P3.7` `cursorCliProvider.ts`: `create-chat` UUID extraction, `.cursor/rules/interviewer.mdc` writer, per-turn `spawn` (argv array, no shell), `--mode ask --output-format stream-json --stream-partial-output`
+- [ ] `P3.8` Cursor delta deduplicator (`timestamp_ms` present **and** `model_call_id` absent) with tests against the fixtures
+- [ ] `P3.9` Process-group kill (`SIGTERM` → `SIGKILL` after 1.5 s) shared by both providers
+- [ ] `P3.10` `generateStructuredJson()` on both providers (Claude `--json-schema`; Cursor prompt + validated parse with one retry)
+- [ ] `P3.11` Unit tests via fixtures through a `PassThrough` fake child process: exact delta sequences, crash mid-turn → recoverable error, abort leaves no children
+- [ ] `P3.12` Opt-in live smoke tests (`IP_LIVE_AI_TESTS=1`) that send "say OK" to each installed CLI and assert streaming works
+
+**Gate:** a scratch script streams one turn from each real CLI, printing deltas as they arrive; fixture tests pass offline; aborting mid-turn leaves no `claude`/`cursor-agent` processes (`pgrep` check).
+
+---
+
+## Phase 4 — Round framework, context engine, turn coordinator (text only)
+**Deps:** Phase 3. **Goal:** a text turn goes browser-agnostic end to end: patch → prompt envelope → AI → persisted turn.
+
+- [ ] `P4.1` `rounds/types.ts` (`RoundBlueprint<TConfig>`, `PhaseDefinition`) and `rounds/registry.ts`
+- [ ] `P4.2` `context/liveWorkspaceCache.ts`: `applyPatch` (revisioned merge), snapshot persistence, `FlushBarrier` with 250 ms timeout fallback (`DESIGN §7.1`)
+- [ ] `P4.3` `context/diffEngine.ts`: line numbering, unified diff between revisions, "unchanged since turn N" compaction rule
+- [ ] `P4.4` `context/promptAssembler.ts`: `<interview_turn>` XML envelope (phase, elapsed/remaining, workspace delta, execution result, utterance) with escaping of candidate content so it cannot close tags
+- [ ] `P4.5` `orchestrator/interviewCoordinator.ts`: per-interview turn mutex (`TURN_IN_PROGRESS`), state machine from `DESIGN §5.1` (text path first), abort support, turn persistence with metrics (`ttftMs`, `totalMs`)
+- [ ] `P4.6` Phase timer: `elapsed_active_ms` accounting across pause/disconnect/resume; `phase.tick` events and nudges
+- [ ] `P4.7` Interviewer system-prompt builder: role lock, anti-spoiler rules, one-question-at-a-time, voice-aware brevity, hidden `interviewer_guide_md` injected **only here** (`PRD §6.5`)
+- [ ] `P4.8` Wire `chat.send` / `workspace.sync` in `wsHub` to the coordinator; stream `ai.turn_start` / `ai.text_delta` / `ai.turn_complete`
+- [ ] `P4.9` Reconnect mid-stream: `activeStreamBuffer` replay so a refreshed tab resumes the in-flight reply
+- [ ] `P4.10` Tests with `MockAiProvider`: mutex, abort, persistence, diff compaction, prompt-injection attempt in candidate text stays inside its element
+
+**Gate:** an integration test drives `chat.send` + workspace patches over a real WebSocket against `MockAiProvider` and asserts streamed deltas, persisted turns, and the exact prompt envelope; killing the socket mid-reply and reconnecting resumes cleanly.
+
+---
+
+## Phase 5 — Frontend shell & interview chat (text MVP)
+**Deps:** Phase 4. **Goal:** configure a round, open the workspace, chat with the interviewer (using the mock, then a real CLI).
+
+- [ ] `P5.1` `services/api.ts` typed REST client; React Query hooks
+- [ ] `P5.2` `services/interviewSocket.ts`: `ManagedSocket` with generation counter, exponential backoff, `visibilitychange`/`online` recovery, JSON + `ArrayBuffer` support, same-origin `/ws` URL
+- [ ] `P5.3` Zustand stores: `chatStreamStore`, `workspaceStore`, `voiceStore` (selector-scoped; no cross-store re-render coupling) (`DESIGN §10`)
+- [ ] `P5.4` Home / history page and capability banner (missing CLI shows the exact fix command)
+- [ ] `P5.5` Schema-driven `RoundConfigurator` generated from each blueprint's Zod schema; provider + model picker; voice mode selector (disabled until Phase 10)
+- [ ] `P5.6` Workspace layout with `react-resizable-panels`; `InterviewChatPanel` with streaming bubble, stop button, `PhaseBadge`, timer
+- [ ] `P5.7` `useInterviewSession`: connect, apply `session.state`, handle `error` frames (retry-last-turn action)
+- [ ] `P5.8` Component tests for streaming render, reconnect banner, error/retry
+- [ ] `P5.9` Manual pass against **real** `claude` and **real** `cursor-agent`: conversation continues across a backend restart (`--resume`)
+
+**Gate:** from the browser, start a (placeholder-workspace) interview, converse with the real Claude CLI and with Cursor Agent, refresh the tab mid-reply and keep the conversation.
+
+---
+
+## Phase 6 — DSA round (MVP core)
+**Deps:** Phase 5. **Goal:** complete DSA interview with runnable code, tests and AI awareness of code + output.
+
+- [ ] `P6.1` `docker-compose.yml` for Piston with host port from `${IP_PISTON_PORT:-5003}`; runtime install script/doc for needed languages
+- [ ] `P6.2` `execution/types.ts` (`CodeRunner`, `ExecutionRequest`, `RawExecutionOutput`), `CodeRunnerRegistry`
+- [ ] `P6.3` `pistonRunner.ts` (limits: time, memory, process count, stdout cap 64 KB, network off) and `FakeCodeRunner`
+- [ ] `P6.4` `localSubprocessRunner.ts` — explicit opt-in, temp dir, hard timeout, output cap; clearly labelled as weaker isolation
+- [ ] `P6.5` `harnessBuilder.ts` for DSA: single-process multi-case wrapper per language (Python, TS/JS, Java, C++, Go first), per-run random delimiter separating user `print` output from case verdicts
+- [ ] `P6.6` Verdict mapping: Accepted / Wrong Answer / Compile Error / Runtime Error / TLE; persisted in `execution_runs`
+- [ ] `P6.7` `POST /interviews/:id/execute` (custom stdin, sample tests, hidden tests); result stored in the live workspace cache
+- [ ] `P6.8` Problem bank loader from `backend/content/problems/` into `problems`; **seed 15–20 DSA problems** with starters, sample + hidden cases, and interviewer guides; reference-solution self-check script that verifies each problem's tests
+- [ ] `P6.9` `dsaBlueprint.ts`: config schema, phases (Clarify → Approach → Code → Dry Run → Follow-up), system prompt, context extractor (code + diff + latest execution), rubric
+- [ ] `P6.10` DSA UI: problem panel (Markdown + math), `MonacoIdePanel` (lazy-loaded, language switch, autocomplete level), console tabs, Run / Run Tests
+- [ ] `P6.11` Debounced `workspace.sync` from Monaco via uncontrolled ref; synchronous flush read on send
+- [ ] `P6.12` `executionMode` handling: `dry_run_no_exec` hides Run; `runnable_custom_only` hides tests
+- [ ] `P6.13` Tests: each verdict path, runaway output truncated, infinite loop killed, forkbomb contained, harness delimiter cannot be spoofed by user output
+
+**Gate:** run a full DSA interview: AI cites the candidate's line numbers and the actual failing test output in its replies; `executionMode` variants behave; all seeded problems pass the reference-solution check.
+
+---
+
+## Phase 7 — Evaluation & report
+**Deps:** Phase 6. **Goal:** every round ends with a structured, replayable scorecard. (Completes **PRD Phase 1 / MVP**.)
+
+- [ ] `P7.1` `orchestrator/evaluator.ts`: builds evaluation input (transcript + key snapshots + executions + rubric), calls `generateStructuredJson`, validates with the `InterviewScorecard` schema, one repair retry
+- [ ] `P7.2` `POST /interviews/:id/end`; status transitions `active → evaluating → completed`; idempotent; timer-expiry auto-end
+- [ ] `P7.3` Report UI: hire signal, score, dimension radar with evidence quotes, strengths/improvements, reference solution
+- [ ] `P7.4` Timeline replay: click a turn → show exact code / output (later: diagram) at that snapshot
+- [ ] `P7.5` History list with filters (round type, date, signal)
+- [ ] `P7.6` Tests: evaluator with mock JSON (valid, invalid → retry, invalid twice → surfaced error), replay snapshot fidelity
+
+**Gate (MVP):** start → interview → end → scorecard → replay works for DSA with both providers.
+
+---
+
+## Phase 8 — LLD round
+**Deps:** Phase 7. **Goal:** multi-file machine-coding rounds with the configurable code expectation and concurrency modes.
+
+- [ ] `P8.1` Multi-file workspace: file tree (add/rename/delete with path validation), tabbed Monaco models, per-file language
+- [ ] `P8.2` Multi-file `ExecutionRequest` through Piston; build step + unit-test step; entry-point conventions per language
+- [ ] `P8.3` `lldBlueprint.ts`: config schema (`codeExpectation`, `concurrencyMode`, `umlExpectation`, `extensibilityTwist`, `focusAreas`, language, duration), phases, prompts per expectation mode (`DESIGN §5.2`)
+- [ ] `P8.4` `codeExpectation` semantics: `full_runnable` (all tests), `skeleton_and_core` (core tests only, stubs tolerated), `interfaces_and_pseudocode` (execution disabled)
+- [ ] `P8.5` Concurrency stress harnesses (Java barrier + deadlock watchdog, Go `-race`, C++ TSan, Python threads) in `harnessBuilder`; `Race Detected` verdict
+- [ ] `P8.6` Mermaid UML tab (class + sequence) with live preview and persistence in snapshots
+- [ ] `P8.7` Multi-file context assembly: file tree with `[MODIFIED]/[UNCHANGED]`, full active file, signatures for the rest, token budget guard (`DESIGN §7.3`)
+- [ ] `P8.8` Mid-round twist injection (≥ ~62% elapsed, not while blocked on compile error, once per interview)
+- [ ] `P8.9` Seed 8–10 LLD problems with starters for skeleton and full modes, core/optional test partitions, one stress harness each for concurrency-capable ones
+- [ ] `P8.10` Tests: each expectation mode, thread-unsafe vs thread-safe reference solutions give `Race Detected` vs `Accepted`, twist fires exactly once
+
+**Gate:** LLD interview in each of the three code-expectation modes and with concurrency `none` / `conceptual` / `executable`; AI reasons about the actual race output.
+
+---
+
+## Phase 9 — HLD round & multimodal whiteboard
+**Deps:** Phase 7 (can run parallel to Phase 8). **Goal:** whiteboard + notes feed the AI on every turn as topology text and an image.
+
+- [ ] `P9.1` Embed `@excalidraw/excalidraw` (lazy-loaded), load the custom system-design `.excalidrawlib`, imperative API ref, scene-version tracking
+- [ ] `P9.2` Design notes tabs (requirements, estimation, API, data model) with debounced sync
+- [ ] `P9.3` `context/excalidrawParser.ts`: filter deleted, labels by `containerId` then geometric containment, frame grouping, edges by binding then 28 px endpoint proximity, arrowheads for direction, free notes (`DESIGN §7.2`)
+- [ ] `P9.4` `diffTopologies()` producing human-readable change bullets
+- [ ] `P9.5` Rasterisation on commit only when `sceneVersion` changed (max width 1280, WebP); `workspace.request_flush` / `flush_ack` plumbing, 250 ms server timeout fallback
+- [ ] `P9.6` Attachments: Claude gets base64 image block; Cursor gets atomic write to `.context/whiteboard-latest.png` + pointer in the prompt
+- [ ] `P9.7` `hldBlueprint.ts`: config (`targetLevel`, `domainCategory`, `boeEstimationDepth`, `deepDiveAreas`, led/guided, duration), phases, level-calibrated prompts
+- [ ] `P9.8` Seed 8–10 HLD prompts with interviewer guides (expected components, bottlenecks, follow-ups)
+- [ ] `P9.9` Replay support for whiteboard snapshots in the report
+- [ ] `P9.10` Parser tests with fixture scenes (bound, unbound, proximate arrows, nested frames, deleted elements, multi-turn diffs)
+
+**Gate:** draw a diagram while chatting; the AI correctly names components and connections you drew, notices edits between turns, and the image is only sent when the board changed.
+
+---
+
+## Phase 10 — Voice (STT / TTS / barge-in)
+**Deps:** Phase 7 (benefits from 8/9 for turn-flush). **Goal:** optional hands-free or push-to-talk voice on top of the same turn pipeline. (**PRD Phase 3**)
+
+- [ ] `P10.1` `SttProvider` / `TtsProvider` interfaces + registries + `FakeStt` / `FakeTts`
+- [ ] `P10.2` Frontend `mic-pcm-processor.js` AudioWorklet (48/44.1 kHz → 16 kHz Int16, 1024-sample frames, `0x01` header, transferable buffers)
+- [ ] `P10.3` `audioEngine.ts`: `getUserMedia` constraints, permission/error UX, mute, device picker
+- [ ] `P10.4` `PcmPlaybackScheduler`: gapless scheduling, `utteranceSeq` filtering, `flushForBargeIn()`, `playback_status` events
+- [ ] `P10.5` Push-to-talk path first: `voice.ptt_start/commit` → STT → normal turn pipeline (no VAD yet)
+- [ ] `P10.6` STT provider #1 (choose after a short bake-off on this machine: `whisper.cpp` server vs Moonshine), CS-jargon prompt seeding, `IP_STT_URL`
+- [ ] `P10.7` Browser `SpeechRecognition` fallback for zero-install
+- [ ] `P10.8` `speechSanitizer.ts` (markdown/code removal, Big-O and acronym rewriting) and `sentenceChunker.ts` (abbreviation-aware, early clause split for first audio)
+- [ ] `P10.9` TTS provider #1 (`kokoro-js` in-process, or Kokoro-FastAPI via `IP_TTS_URL`), ordered `TtsQueue` with abort checks, `0x02` frames with `utteranceSeq` + `sampleHz`
+- [ ] `P10.10` Browser `speechSynthesis` fallback
+- [ ] `P10.11` `sileroVad.ts` (ONNX, 512-sample windows), pre-speech ring buffer (320 ms), thresholds + confirm frames
+- [ ] `P10.12` `voiceTurnController.ts`: hands-free state machine (`idle/speaking/thinking_hold`), configurable silence (800/1350/2200 ms), incomplete-clause +650 ms hold, merge continued speech into the same turn
+- [ ] `P10.13` Echo guard: raised thresholds while `playback_status.playing`; barge-in → abort AI turn, bump `utteranceSeq`, client flush, persist `interrupted=1`
+- [ ] `P10.14` Parallel `workspace.request_flush` + STT on VAD `speech_end` (`Promise.all`)
+- [ ] `P10.15` Voice UI: mic/PTT control, VAD indicator, live partial transcript, TTS mute/stop, settings (silence profile, voice, speed)
+- [ ] `P10.16` Per-turn latency metrics (`sttMs`, `flushMs`, `ttftMs`, `ttsFirstAudioMs`) and a diagnostics pill
+- [ ] `P10.17` Tests: synthetic PCM fixtures (thinking pause vs end of turn, trailing "because", echo rejection), chunker/sanitizer matrices, barge-in drops stale frames
+
+**Gate:** speak a full DSA turn and an HLD turn while drawing; reply audio starts under ~2.2 s on this machine, interrupting stops audio in under ~100 ms, and the AI sees the code/board state as of the end of speech.
+
+---
+
+## Phase 11 — Hardening, resilience, security
+**Deps:** Phases 6–10. **Goal:** the failure matrix in `DESIGN §11` is verified, not assumed.
+
+- [ ] `P11.1` Chaos tests: kill CLI mid-turn, kill sandbox, drop WebSocket, sleep/wake simulation — each yields a recoverable UI state
+- [ ] `P11.2` "Retry last turn" end to end; provider failure never persists an empty AI turn
+- [ ] `P11.3` Idle interview reaper (30 min) and clean shutdown of all child processes; verify no leaked processes/FDs after 50 interviews
+- [ ] `P11.4` Security pass: path traversal tests on file APIs, Origin enforcement, prompt-injection fixtures (candidate code telling the AI to run shell/leak the guide), confirm `interviewer_guide_md` never appears in any API response
+- [ ] `P11.5` Sandbox pass: fork bomb, memory bomb, huge output, network access attempt, file-system escape attempt
+- [ ] `P11.6` Secrets/log hygiene: redaction, base64 truncation, no prompts with candidate code at `info`
+- [ ] `P11.7` Parallel-run verification with `claude-workbench`: both running on default ports, and with deliberately conflicting ports for the error path
+- [ ] `P11.8` Accessibility and keyboard pass on the main flows (PTT hotkey, focus management, reduced motion)
+
+**Gate:** the failure matrix in `DESIGN §11` has one automated or documented manual test per row, all passing.
+
+---
+
+## Phase 12 — E2E, docs, packaging
+**Deps:** Phase 11.
+
+- [ ] `P12.1` Playwright suite against `MockAiProvider` on an isolated port block (`5101`+): DSA, LLD multi-file, HLD board flush, reconnect catch-up, report replay
+- [ ] `P12.2` README: prerequisites (Node, Docker, `claude`, `cursor-agent`), first-run steps, `.env` guide, troubleshooting
+- [ ] `P12.3` Sample config presets (e.g. "FAANG 45-min DSA", "Staff HLD") shipped in the configurator
+- [ ] `P12.4` One-command start script (`npm run setup`: copy `.env`, install, check Docker/Piston, check CLIs)
+- [ ] `P12.5` Optional: Electron/desktop wrapper later, mirroring `claude-workbench/desktop` — only if wanted
+
+**Gate:** a new machine goes from clone to a working DSA interview by following only the README.
+
+---
+
+## Phase 13 — Extensibility (PRD Phase 4)
+**Deps:** Phase 12. Each item must work **without touching** the WebSocket, voice, or provider layers — that is the acceptance test for the architecture.
+
+- [ ] `P13.1` `hrBlueprint.ts`: STAR/culture-framework config, resume + JD upload and parsing, behavioural rubric
+- [ ] `P13.2` `hiringManagerBlueprint.ts`: past-project deep dive using the whiteboard + resume viewer
+- [ ] `P13.3` `BaseSdkAiProvider` + `ConversationHydrator` (sliding window: compact diffs for old turns, full state for the last two)
+- [ ] `P13.4` First API-key provider (Anthropic or OpenAI — decide when a key exists); encrypted key storage in settings, provider picker enabled
+- [ ] `P13.5` Cloud STT/TTS adapters (Deepgram, Cartesia, ElevenLabs, or OpenAI) behind the existing interfaces
+- [ ] `P13.6` Debugging and code-review rounds (buggy multi-file repo / PR diff viewer)
+- [ ] `P13.7` AI problem generator (`problemSource: ai_generated`) with automatic reference-solution validation before use
+
+**Gate:** adding a new round or a new provider touches only its own folder plus a registry entry.
+
+---
+
+## Milestones
+
+| Milestone | Phases | Outcome |
+|---|---|---|
+| **M0 — Runs side by side** | 0–2 | Both servers start on `5001`/`5002`, DB and WebSocket in place |
+| **M1 — Talking to the interviewer** | 3–5 | Real Claude/Cursor conversations in the browser, resumable |
+| **M2 — MVP (PRD Phase 1)** | 6–7 | Full DSA interview with code + output awareness and a scorecard |
+| **M3 — All three rounds (PRD Phase 2)** | 8–9 | LLD (expectation + concurrency modes) and HLD (whiteboard) |
+| **M4 — Voice (PRD Phase 3)** | 10 | Push-to-talk and hands-free with barge-in |
+| **M5 — Release candidate** | 11–12 | Hardened, tested, documented |
+| **M6 — Extensible (PRD Phase 4)** | 13 | HR/HM rounds, API providers, cloud voice |
+
+## Decisions to settle early (cheap now, costly later)
+
+1. **STT engine bake-off (`P10.6`)** — measure `whisper.cpp` vs Moonshine on this Mac for accuracy on CS terms and end-of-speech latency before committing.
+2. **TTS hosting (`P10.9`)** — in-process `kokoro-js` (no sidecar, uses `IP_TTS_PORT` not at all) vs Kokoro-FastAPI sidecar (uses `5005`).
+3. **`better-sqlite3` native build** against the Node version in use — verify in `P0.6`, not at Phase 1.
+4. **Piston language coverage** — confirm Java/C++/Go/Rust packages install cleanly under Docker on Apple Silicon in `P6.1`; this decides whether `localSubprocessRunner` is a fallback or a necessity.
+5. **Cursor image input** — `P9.6` relies on `cursor-agent` reading `.context/whiteboard-latest.png` in `ask` mode; verify early with a 10-minute spike, since if it cannot, HLD on Cursor falls back to topology text only.
