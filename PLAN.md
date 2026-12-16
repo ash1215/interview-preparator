@@ -48,16 +48,22 @@ Legend: `[x]` done · `[ ]` todo · **Deps** = must be finished first · **Gate*
 ## Phase 1 — Shared contracts & persistence
 **Deps:** Phase 0. **Goal:** typed contracts shared by both sides; SQLite initialised with migrations.
 
-- [ ] `P1.1` `shared/src/rounds.ts`: `RoundType`, Zod schemas + inferred types for `DsaRoundConfig`, `LldRoundConfig`, `HldRoundConfig` with the defaults from `PRD §3`
-- [ ] `P1.2` `shared/src/workspace.ts`: `VirtualFile`, `WorkspaceState`, `WorkspacePatch`, `ExecutionResult`; path validation schema (relative POSIX, no `..`, max 30 files, max 256 KB each) (`DESIGN §11`)
-- [ ] `P1.3` `shared/src/wsProtocol.ts`: `WsClientMessage` / `WsServerMessage` unions, binary frame constants (`0x01` mic, `0x02` TTS) and header encode/decode helpers (`DESIGN §4.1`)
-- [ ] `P1.4` `shared/src/apiTypes.ts`: DTOs, `DataEnvelope<T>`, `ErrorEnvelope`, `ErrorCode` enum
-- [ ] `P1.5` `shared/src/scorecard.ts`: `InterviewScorecard` Zod schema (also exported as JSON Schema for `--json-schema`)
-- [ ] `P1.6` Unit tests: binary header round-trips (incl. `utteranceSeq`, `sampleHz` endianness), path schema rejects traversal/null bytes/absolute paths
-- [ ] `P1.7` `backend/src/db/client.ts`: WAL pragmas, `foreign_keys=ON`, `busy_timeout`; data dir from `IP_DATA_DIR`
-- [ ] `P1.8` `backend/src/db/schema.ts` (Drizzle) for all tables in `DESIGN §3.1` + first migration; run migrations on boot
-- [ ] `P1.9` Repositories: `interviewRepo`, `turnRepo`, `snapshotRepo`, `executionRepo`, `evaluationRepo`, `problemRepo`, `settingsRepo`
-- [ ] `P1.10` Repository tests on an in-memory/temp SQLite: CRUD, `UNIQUE(interview_id, turn_index)` and `(interview_id, revision)`, cascade delete
+- [x] `P1.1` `shared/src/rounds.ts`: `RoundType`, Zod schemas + inferred types for `DsaRoundConfig`, `LldRoundConfig`, `HldRoundConfig` with the defaults from `PRD §3`
+- [x] `P1.2` `shared/src/workspace.ts`: `VirtualFile`, `WorkspaceState`, `WorkspacePatch`, `ExecutionResult`; path validation schema (relative POSIX, no `..`, max 30 files, max 256 KB each) (`DESIGN §11`)
+  - Note: also exports `MAX_*` limits, `emptyWorkspaceState()`, and rejects `__proto__`/`constructor` path segments and non-ASCII paths. File size is counted in UTF-8 bytes. The 30-file cap on the *merged* state is enforced when the patch is applied (Phase 4).
+- [x] `P1.3` `shared/src/wsProtocol.ts`: `WsClientMessage` / `WsServerMessage` unions, binary frame constants (`0x01` mic, `0x02` TTS) and header encode/decode helpers (`DESIGN §4.1`)
+  - Note: client messages are Zod schemas validated by `parseClientMessage` (never throws); server messages are plain types. `decodeBinaryFrame` returns `null` on malformed input. PCM payloads are returned as `Uint8Array` views because offsets 1 and 7 are not 2-byte aligned; use `pcmBytesToInt16` to copy.
+- [x] `P1.4` `shared/src/apiTypes.ts`: DTOs, `DataEnvelope<T>`, `ErrorEnvelope`, `ErrorCode` enum
+  - Note: also holds `VoiceSessionConfigSchema`, `CreateInterviewRequestSchema` (per-round discriminated union with defaults), `InterviewDto`, `TurnDto`, `ProblemDto` (no interviewer guide or hidden tests).
+- [x] `P1.5` `shared/src/scorecard.ts`: `InterviewScorecard` Zod schema (also exported as JSON Schema for `--json-schema`)
+  - Note: `interviewScorecardJsonSchema()` returns the JSON Schema without `$schema`. The DB column `timeline_moments_json` holds the scorecard's `timeline`.
+- [x] `P1.6` Unit tests: binary header round-trips (incl. `utteranceSeq`, `sampleHz` endianness), path schema rejects traversal/null bytes/absolute paths
+- [x] `P1.7` `backend/src/db/client.ts`: WAL pragmas, `foreign_keys=ON`, `busy_timeout`; data dir from `IP_DATA_DIR`
+- [x] `P1.8` `backend/src/db/schema.ts` (Drizzle) for all tables in `DESIGN §3.1` + first migration; run migrations on boot
+  - Deviation: migrations are hand-written SQL in `backend/migrations/` applied by a small runner in `db/client.ts` (tracked in `_migrations` with a checksum; editing an applied file is an error). `drizzle-kit` was rejected because it pulls a vulnerable `esbuild` into `npm audit`. `schema.ts` stays hand-written, and `test/db/schema.test.ts` fails if it drifts from the migrated database.
+- [x] `P1.9` Repositories: `interviewRepo`, `turnRepo`, `snapshotRepo`, `executionRepo`, `evaluationRepo`, `problemRepo`, `settingsRepo`
+  - Note: `db/mappers.ts` converts rows to DTOs and is the only place that drops `providerSessionId`, `assembledPromptDebug` and the interviewer guide. Turn indexes and snapshot revisions are assigned inside the insert transaction.
+- [x] `P1.10` Repository tests on an in-memory/temp SQLite: CRUD, `UNIQUE(interview_id, turn_index)` and `(interview_id, revision)`, cascade delete
 
 **Gate:** `npm test -w shared -w backend` green; the app boots, creates `~/.interview-preparator/data.db` (or `IP_DATA_DIR`), and re-boot is idempotent.
 

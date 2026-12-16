@@ -3,6 +3,7 @@ import express from 'express'
 import pino from 'pino'
 import { SERVICE_API_VERSION, type HealthResponse } from '@ip/shared'
 import { getConfig } from '../config/default'
+import { openDatabase, type DatabaseHandle } from './db/client'
 
 const config = getConfig()
 const log = pino({ level: config.logLevel, name: 'backend' })
@@ -21,6 +22,21 @@ export function createApp(): express.Express {
   return app
 }
 
+function openAppDatabase(): DatabaseHandle {
+  try {
+    const database = openDatabase({ dataDir: config.dataDir })
+    log.info({ dataDir: config.dataDir, file: database.location }, 'database ready')
+    return database
+  } catch (err) {
+    log.fatal(
+      { err, dataDir: config.dataDir },
+      'Cannot open the database. Check that the directory is writable, or set IP_DATA_DIR in .env.',
+    )
+    process.exit(1)
+  }
+}
+
+const database = openAppDatabase()
 const server = http.createServer(createApp())
 
 server.on('error', (err: NodeJS.ErrnoException) => {
@@ -48,7 +64,10 @@ function shutdown(signal: NodeJS.Signals): void {
   // Force exit if open connections keep the server from closing.
   const force = setTimeout(() => process.exit(1), 5000)
   force.unref()
-  server.close(() => process.exit(0))
+  server.close(() => {
+    database.close()
+    process.exit(0)
+  })
 }
 process.on('SIGINT', shutdown)
 process.on('SIGTERM', shutdown)

@@ -52,13 +52,15 @@ interview-preparator/
 │   ├── tsconfig.json
 │   ├── config/
 │   │   └── default.ts                  # Typed, Zod-validated Config built from the root .env (ports, bind host, dataDir, binary paths, timeouts)
+│   ├── migrations/                     # Numbered SQL migrations (0001_init.sql, ...), applied on boot by db/client.ts
 │   ├── content/
 │   │   └── problems/                   # Seeded problem bank (DSA, LLD, HLD markdown + test harnesses + hidden guides)
 │   └── src/
 │       ├── server.ts                   # HTTP + WS bootstrap, graceful SIGINT/SIGTERM shutdown
 │       ├── db/
 │       │   ├── schema.ts               # Drizzle SQLite schema
-│       │   ├── client.ts               # WAL-mode SQLite singleton + migrations
+│       │   ├── client.ts               # WAL-mode SQLite connection + SQL migration runner (checksummed)
+│       │   ├── mappers.ts              # Row -> DTO; drops providerSessionId, debug prompt, interviewer guide
 │       │   └── repositories/           # interviewRepo, turnRepo, snapshotRepo, problemRepo, settingsRepo
 │       ├── rounds/
 │       │   ├── types.ts                # RoundBlueprint<TConfig> contract
