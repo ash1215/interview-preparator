@@ -1,0 +1,8 @@
+{
+  "id": "hld-collaborative-docs",
+  "slug": "collaborative-docs",
+  "title": "Design a collaborative document editor",
+  "difficulty": "hard",
+  "category": "realtime_collab",
+  "topics": ["consistency_consensus", "messaging_queues", "fault_tolerance_dr"]
+}

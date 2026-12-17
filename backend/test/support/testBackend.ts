@@ -104,6 +104,7 @@ export async function startTestBackend(options: TestBackendOptions = {}): Promis
   })
   const cursor = new MockAiProvider({
     id: 'cursor-cli',
+    whiteboardDelivery: 'file',
     reply,
     structuredReply: options.structuredReply,
   })

@@ -15,6 +15,7 @@ import {
   makeWorkspace,
   type FakeSocket,
 } from '../test/fakes'
+import { createFakeBoards, type FakeBoards } from '../test/fakeBoard'
 import { createFakeEditors, type FakeEditors } from '../test/fakeEditor'
 import { InterviewPage } from './InterviewPage'
 
@@ -23,6 +24,7 @@ let timers: ManualTimers
 let recovery: ManualRecovery
 let ids: number
 let editors: FakeEditors
+let boards: FakeBoards
 
 interface Setup {
   interview?: InterviewDto
@@ -60,6 +62,7 @@ async function openPage(setup: Setup = {}) {
       interviewId="int-1"
       deps={deps(setup)}
       ide={{ createEditor: editors.factory, timers }}
+      board={{ createBoard: boards.factory, timers }}
     />,
   )
   await waitFor(() => expect(factory.sockets.length).toBeGreaterThan(0))
@@ -93,6 +96,7 @@ beforeEach(() => {
   recovery = new ManualRecovery()
   ids = 0
   editors = createFakeEditors()
+  boards = createFakeBoards()
 })
 
 describe('loading and connecting', () => {
@@ -651,5 +655,118 @@ describe('ending the interview', () => {
     expect(screen.getByRole('button', { name: 'End interview' })).toBeTruthy()
     serverSends(socket, { type: 'interview.status', status: 'completed' })
     expect(screen.queryByRole('button', { name: 'End interview' })).toBeNull()
+  })
+})
+
+describe('a design round', () => {
+  const hld = () =>
+    makeInterview({ roundType: 'hld', config: { durationMinutes: 45 } as InterviewDto['config'] })
+
+  async function openDesign() {
+    const { socket } = await openPage({ interview: hld() })
+    connect(socket, {
+      interview: hld(),
+      workspace: makeWorkspace({ files: {}, activeFilePath: null }),
+    })
+    await waitFor(() => expect(boards.boards).toHaveLength(1))
+    // The board is attached to the session once it is created.
+    await screen.findByLabelText('Whiteboard')
+    return socket
+  }
+
+  const sendChat = async (text: string) => {
+    type(text)
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    await waitFor(() =>
+      expect(factory.last.messages.some((m) => m.type === 'chat.send')).toBe(true),
+    )
+  }
+  const chatMessages = (socket: FakeSocket) => socket.messages.filter((m) => m.type === 'chat.send')
+
+  it('sends the drawing as text and as a picture with the message', async () => {
+    const socket = await openDesign()
+    act(() => boards.last.draw('Load balancer'))
+    await sendChat('Here is my first sketch')
+    expect(chatMessages(socket)).toHaveLength(1)
+    expect(chatMessages(socket)[0]).toMatchObject({
+      type: 'chat.send',
+      text: 'Here is my first sketch',
+      whiteboardPngBase64: 'PNG-v2',
+      patch: { whiteboardSceneVersion: 2 },
+    })
+  })
+
+  it('sends no picture again while the drawing has not changed, and a new one after an edit', async () => {
+    const socket = await openDesign()
+    act(() => boards.last.draw('Load balancer'))
+    await sendChat('first')
+    act(() =>
+      socket.receive({
+        type: 'turn.committed',
+        candidateTurn: makeTurn(0, { role: 'candidate', contentText: 'first' }),
+      }),
+    )
+    serverSends(socket, {
+      type: 'ai.turn_complete',
+      turn: makeTurn(1, { contentText: 'ok' }),
+    })
+    await sendChat('second')
+    expect(chatMessages(socket)[1]).not.toHaveProperty('whiteboardPngBase64')
+    act(() => boards.last.draw('Cache'))
+    serverSends(socket, {
+      type: 'turn.committed',
+      candidateTurn: makeTurn(2, { role: 'candidate', contentText: 'second' }),
+    })
+    serverSends(socket, {
+      type: 'ai.turn_complete',
+      turn: makeTurn(3, { contentText: 'sure' }),
+    })
+    await sendChat('third')
+    expect(chatMessages(socket)[2]).toMatchObject({ whiteboardPngBase64: 'PNG-v3' })
+    expect(boards.last.exports).toBe(2)
+  })
+
+  it('sends a picture again when the server could not use the first one', async () => {
+    const socket = await openDesign()
+    act(() => boards.last.draw('Load balancer'))
+    await sendChat('first')
+    serverSends(socket, {
+      type: 'error',
+      code: 'VALIDATION_ERROR',
+      message: 'rejected',
+      recoverable: true,
+    })
+    await sendChat('first, again')
+    expect(chatMessages(socket)[1]).toMatchObject({ whiteboardPngBase64: 'PNG-v2' })
+  })
+
+  it('answers a flush request with a picture only when the server asks for one', async () => {
+    const socket = await openDesign()
+    act(() => boards.last.draw('Queue'))
+    serverSends(socket, {
+      type: 'workspace.request_flush',
+      turnId: 'flush-1',
+      needWhiteboardPng: false,
+      deadlineMs: 250,
+    })
+    serverSends(socket, {
+      type: 'workspace.request_flush',
+      turnId: 'flush-2',
+      needWhiteboardPng: true,
+      deadlineMs: 250,
+    })
+    await waitFor(() =>
+      expect(socket.messages.filter((m) => m.type === 'workspace.flush_ack')).toHaveLength(2),
+    )
+    const acks = socket.messages.filter((m) => m.type === 'workspace.flush_ack')
+    expect(acks[0]).not.toHaveProperty('whiteboardPngBase64')
+    expect(acks[1]).toMatchObject({ turnId: 'flush-2', whiteboardPngBase64: 'PNG-v2' })
+    expect(acks[1]).toMatchObject({ patch: { whiteboardSceneVersion: 2 } })
+  })
+
+  it('sends a message without a picture when the board is empty', async () => {
+    const socket = await openDesign()
+    await sendChat('Let me think about requirements first')
+    expect(chatMessages(socket)[0]).not.toHaveProperty('whiteboardPngBase64')
   })
 })

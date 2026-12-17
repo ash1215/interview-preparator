@@ -83,15 +83,21 @@ export function useInterviewSession(
 
     function sendPending(): void {
       const pending = chat.getState().pending
-      if (pending) {
-        const current = editorRef.current?.snapshot()
+      if (!pending) return
+      const editor = editorRef.current
+      const transmit = (png: string | null): void => {
+        const current = editor?.snapshot()
         socketRef.current?.send({
           type: 'chat.send',
           clientTurnId: pending.clientTurnId,
           text: pending.text,
           ...(current ? { patch: current.patch } : {}),
+          ...(png ? { whiteboardPngBase64: png } : {}),
         })
       }
+      // The first try may have died with the connection, so the picture goes again.
+      if (editor?.hasWhiteboard) void editor.whiteboardPng(true).then(transmit)
+      else transmit(null)
     }
 
     function handle(message: WsServerMessage): void {
@@ -128,13 +134,22 @@ export function useInterviewSession(
         case 'workspace.request_flush': {
           // Read the editor now, so the turn sees the last keystroke even if the debounce has
           // not fired. Without an editor there is nothing unsaved and the answer is immediate.
-          const current = editorRef.current?.snapshot()
-          socketRef.current?.send({
-            type: 'workspace.flush_ack',
-            turnId: message.turnId,
-            clientRevision: current?.revision ?? 0,
-            ...(current ? { patch: current.patch } : {}),
-          })
+          const editor = editorRef.current
+          const answer = (png: string | null): void => {
+            const current = editor?.snapshot()
+            socketRef.current?.send({
+              type: 'workspace.flush_ack',
+              turnId: message.turnId,
+              clientRevision: current?.revision ?? 0,
+              ...(current ? { patch: current.patch } : {}),
+              ...(png ? { whiteboardPngBase64: png } : {}),
+            })
+          }
+          if (editor?.hasWhiteboard && message.needWhiteboardPng) {
+            void editor.whiteboardPng(true).then(answer)
+          } else {
+            answer(null)
+          }
           break
         }
         case 'error': {
@@ -143,6 +158,8 @@ export function useInterviewSession(
             // The server never accepted this message. Give the text back to the user.
             chat.getState().setPending(null)
             chat.getState().setRejectedText(pending.text)
+            // A picture sent with it was not used; the next message must bring one again.
+            editorRef.current?.resetWhiteboardExport()
           }
           chat.getState().setError({
             code: message.code,
@@ -202,16 +219,30 @@ export function useInterviewSession(
     chat.setPending({ clientTurnId, text: trimmed })
     chat.setRejectedText(null)
     chat.setError(null)
-    const current = editorRef.current?.snapshot()
-    const sent =
-      socketRef.current?.send({
-        type: 'chat.send',
-        clientTurnId,
-        text: trimmed,
-        ...(current ? { patch: current.patch } : {}),
-      }) ?? false
-    if (!sent) chat.setPending(null)
-    return sent
+    const editor = editorRef.current
+    const transmit = (png: string | null): boolean => {
+      // Read after the picture is drawn, so the text and the picture show the same drawing.
+      const current = editor?.snapshot()
+      const sent =
+        socketRef.current?.send({
+          type: 'chat.send',
+          clientTurnId,
+          text: trimmed,
+          ...(current ? { patch: current.patch } : {}),
+          ...(png ? { whiteboardPngBase64: png } : {}),
+        }) ?? false
+      if (!sent) {
+        chat.setPending(null)
+        editor?.resetWhiteboardExport()
+      }
+      return sent
+    }
+    if (editor?.hasWhiteboard) {
+      // Drawing the picture takes a moment, so the message is on its way rather than sent.
+      void editor.whiteboardPng().then(transmit)
+      return true
+    }
+    return transmit(null)
   }, [])
 
   const stop = useCallback(() => {

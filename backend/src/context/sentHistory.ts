@@ -14,6 +14,8 @@ export interface PreviousSent {
   turnIndex: number
   state: WorkspaceState
   latestExecutionId: string | null
+  /** The whiteboard picture this turn carried (or that was already current), if any. */
+  whiteboardImageRelpath: string | null
   /** For each file in `state`: the earliest turn from which its content is identical. */
   sinceTurn: Readonly<Record<string, number>>
 }
@@ -52,5 +54,11 @@ export function loadPreviousSent(
     }
   }
 
-  return { turnIndex: latest.turnIndex, state, latestExecutionId: row.latestExecutionId, sinceTurn }
+  return {
+    turnIndex: latest.turnIndex,
+    state,
+    latestExecutionId: row.latestExecutionId,
+    whiteboardImageRelpath: row.whiteboardImageRelpath,
+    sinceTurn,
+  }
 }

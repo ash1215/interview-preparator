@@ -38,19 +38,78 @@ function ExecutionSummary({ execution }: { execution: ExecutionResult }) {
   )
 }
 
+const NOTE_LABELS: Record<string, string> = {
+  requirements: 'Requirements',
+  estimation: 'Estimation',
+  api: 'API',
+  'data-model': 'Data model',
+}
+
+/** Where the picture of the board, as the interviewer saw it, is served. */
+export function whiteboardImageUrl(interviewId: string, snapshotId: string): string {
+  return `/api/v1/interviews/${encodeURIComponent(interviewId)}/snapshots/${encodeURIComponent(snapshotId)}/whiteboard.png`
+}
+
+function DesignSummary({
+  snapshot,
+  interviewId,
+}: {
+  snapshot: ReplaySnapshotDto
+  interviewId?: string
+}) {
+  const { whiteboardTopologyText, notes } = snapshot.state
+  const noteTabs = Object.entries(notes).filter(([, text]) => text.trim() !== '')
+  const [imageFailed, setImageFailed] = useState(false)
+  useEffect(() => setImageFailed(false), [snapshot.id])
+  const showImage = snapshot.whiteboardImage && interviewId !== undefined && !imageFailed
+  if (!showImage && !whiteboardTopologyText && noteTabs.length === 0) return null
+  return (
+    <section className="replay-design" aria-label="Design workspace">
+      {showImage && (
+        <figure className="replay-board">
+          <img
+            src={whiteboardImageUrl(interviewId, snapshot.id)}
+            alt="The whiteboard at this point of the interview"
+            onError={() => setImageFailed(true)}
+          />
+        </figure>
+      )}
+      {whiteboardTopologyText && (
+        <details open={!showImage}>
+          <summary>What the interviewer read from the board</summary>
+          <pre className="code-block">{whiteboardTopologyText}</pre>
+        </details>
+      )}
+      {noteTabs.map(([name, text]) => (
+        <details key={name}>
+          <summary>{NOTE_LABELS[name] ?? name} notes</summary>
+          <pre className="code-block">{text}</pre>
+        </details>
+      ))}
+    </section>
+  )
+}
+
 /** A stored workspace state, read-only: its files with line numbers, and the run that went with it. */
 export function WorkspaceViewer({
   snapshot,
   changed,
   focus,
+  interviewId,
 }: {
   snapshot: ReplaySnapshotDto
+  /** Needed to fetch the picture of the whiteboard. */
+  interviewId?: string
   /** Paths that differ from the state before this one. */
   changed?: ReadonlySet<string>
   /** A file and line to show, for evidence taken from the code. */
   focus?: { filePath?: string; line?: number }
 }) {
   const { files, activeFilePath, latestExecution, umlMermaid } = snapshot.state
+  const hasDesign =
+    snapshot.whiteboardImage ||
+    Boolean(snapshot.state.whiteboardTopologyText) ||
+    Object.values(snapshot.state.notes).some((text) => text.trim() !== '')
   const paths = useMemo(() => Object.keys(files).sort(), [files])
   const [selected, setSelected] = useState<string | null>(null)
 
@@ -71,8 +130,9 @@ export function WorkspaceViewer({
 
   return (
     <div className="workspace-viewer">
+      <DesignSummary snapshot={snapshot} interviewId={interviewId} />
       {paths.length === 0 ? (
-        <p className="muted">No files in this state.</p>
+        !hasDesign && <p className="muted">No files in this state.</p>
       ) : (
         <>
           <div className="workspace-viewer__tabs" role="tablist" aria-label="Files">

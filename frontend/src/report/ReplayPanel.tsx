@@ -15,12 +15,14 @@ const ROLE_LABEL: Record<string, string> = {
  * moment on the right (PRD §9, PLAN P7.4).
  */
 export function ReplayPanel({
+  interviewId,
   turns,
   snapshots,
   annotations,
   target,
   onSelect,
 }: {
+  interviewId?: string
   turns: readonly TurnDto[]
   snapshots: readonly ReplaySnapshotDto[]
   annotations: readonly TimelineAnnotation[]
@@ -86,6 +88,7 @@ export function ReplayPanel({
         {snapshot ? (
           <WorkspaceViewer
             snapshot={snapshot}
+            interviewId={interviewId}
             changed={changed}
             focus={target.kind === 'final' ? target : undefined}
           />

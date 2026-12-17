@@ -102,19 +102,19 @@ export const HLD_DEEP_DIVE_AREAS = [
   'observability_security',
 ] as const
 
+export const HLD_DOMAIN_CATEGORIES = [
+  'read_heavy',
+  'write_heavy_streaming',
+  'fintech_transactional',
+  'realtime_collab',
+  'storage_infra',
+  'ai_ml_systems',
+  'surprise_me',
+] as const
+
 export const HldRoundConfigSchema = z.object({
   targetLevel: z.enum(['l3_junior', 'l4_mid', 'l5_senior', 'l6_staff']).default('l5_senior'),
-  domainCategory: z
-    .enum([
-      'read_heavy',
-      'write_heavy_streaming',
-      'fintech_transactional',
-      'realtime_collab',
-      'storage_infra',
-      'ai_ml_systems',
-      'surprise_me',
-    ])
-    .default('surprise_me'),
+  domainCategory: z.enum(HLD_DOMAIN_CATEGORIES).default('surprise_me'),
   boeEstimationDepth: z
     .enum(['skip', 'light_sanity_check', 'rigorous_math'])
     .default('light_sanity_check'),

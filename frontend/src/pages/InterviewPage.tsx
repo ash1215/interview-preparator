@@ -3,6 +3,7 @@ import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { InterviewChatPanel } from '../components/InterviewChatPanel'
 import { Link } from '../components/Link'
 import { DsaWorkspace, type IdeDeps } from '../components/DsaWorkspace'
+import { HldWorkspace, type BoardDeps } from '../components/HldWorkspace'
 import { LldWorkspace } from '../components/LldWorkspace'
 import { WorkspacePlaceholder } from '../components/WorkspacePlaceholder'
 import { roundLabel } from '../lib/format'
@@ -35,11 +36,14 @@ export function InterviewPage({
   interviewId,
   deps,
   ide,
+  board,
 }: {
   interviewId: string
   deps?: SessionDeps
   /** Replaceable in tests: the code editor and its timers. */
   ide?: IdeDeps
+  /** Replaceable in tests: the whiteboard of a design round. */
+  board?: BoardDeps
 }) {
   const session = useInterviewSession(interviewId, deps)
   const interview = useSessionStore((s) => s.interview)
@@ -78,7 +82,8 @@ export function InterviewPage({
 
   const isDsa = interview?.roundType === 'dsa'
   const isLld = interview?.roundType === 'lld'
-  const hasEditor = isDsa || isLld
+  const isHld = interview?.roundType === 'hld'
+  const hasEditor = isDsa || isLld || isHld
 
   return (
     <div className="interview">
@@ -87,7 +92,13 @@ export function InterviewPage({
         direction="horizontal"
         className="interview__panels"
         autoSaveId={
-          isDsa ? 'interview-layout-dsa' : isLld ? 'interview-layout-lld' : 'interview-layout'
+          isDsa
+            ? 'interview-layout-dsa'
+            : isLld
+              ? 'interview-layout-lld'
+              : isHld
+                ? 'interview-layout-hld'
+                : 'interview-layout'
         }
       >
         <Panel defaultSize={hasEditor ? 68 : 55} minSize={25}>
@@ -106,6 +117,14 @@ export function InterviewPage({
               controls={session}
               api={deps?.api}
               ide={ide}
+            />
+          ) : isHld && interview ? (
+            <HldWorkspace
+              key={interviewId}
+              interview={interview}
+              controls={session}
+              api={deps?.api}
+              board={board}
             />
           ) : (
             <WorkspacePlaceholder />

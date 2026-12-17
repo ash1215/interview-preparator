@@ -1,0 +1,8 @@
+{
+  "id": "hld-metrics-pipeline",
+  "slug": "metrics-pipeline",
+  "title": "Design a metrics and monitoring system",
+  "difficulty": "medium",
+  "category": "write_heavy_streaming",
+  "topics": ["messaging_queues", "partitioning", "observability_security"]
+}

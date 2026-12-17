@@ -1,0 +1,8 @@
+{
+  "id": "hld-url-shortener",
+  "slug": "url-shortener",
+  "title": "Design a URL shortener",
+  "difficulty": "easy",
+  "category": "read_heavy",
+  "topics": ["caching", "partitioning"]
+}

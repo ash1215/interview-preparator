@@ -62,8 +62,16 @@ export type AiStreamEvent =
   | { type: 'turn_complete'; fullText: string }
   | { type: 'error'; code: AiErrorCode; message: string; recoverable: boolean }
 
+/**
+ * How a whiteboard picture reaches the model. `inline` sends it in the request (Claude). `file`
+ * means the model must open the saved file (Cursor reads files, not inline images).
+ */
+export type WhiteboardDelivery = 'inline' | 'file'
+
 export interface InterviewerAiProvider {
   readonly id: AiProviderId
+  /** Defaults to `inline` when a provider does not set it. */
+  readonly whiteboardDelivery?: WhiteboardDelivery
   createProviderSession(params: CreateSessionParams): Promise<string>
   streamTurn(params: StreamTurnParams): AsyncIterable<AiStreamEvent>
   generateStructuredJson<T>(params: StructuredEvalParams<T>): Promise<T>

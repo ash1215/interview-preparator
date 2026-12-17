@@ -22,6 +22,12 @@ export interface EditorSource {
    * the method out and the diagram is never part of the patch.
    */
   umlMermaid?(): string | null
+  /** The design notes by tab name, for rounds that have them. Every tab is sent, empty or not. */
+  notes?(): Record<string, string>
+  /** The whiteboard's drawing, for rounds that have one. */
+  whiteboard?(): { elements: Record<string, unknown>[]; sceneVersion: number } | null
+  /** A PNG of the whiteboard as base64, or `null` when nothing is drawn. */
+  whiteboardPng?(): Promise<string | null>
 }
 
 export interface EditorSyncOptions {
@@ -44,6 +50,8 @@ export class EditorSync {
   private dirty = false
   private deleted = new Set<string>()
   private _revision = 0
+  /** Scene version of the last picture handed out, so an unchanged board is not drawn twice. */
+  private exportedVersion: number | null = null
 
   constructor(private readonly options: EditorSyncOptions) {
     this.timers = options.timers ?? realTimers
@@ -91,9 +99,50 @@ export class EditorSync {
       cursorLine: source.cursorLine(),
     }
     if (source.umlMermaid) patch.umlMermaid = source.umlMermaid()
+    if (source.notes) patch.notes = source.notes()
+    const board = source.whiteboard?.()
+    if (board) {
+      patch.whiteboardElements = board.elements
+      patch.whiteboardSceneVersion = board.sceneVersion
+    }
     const deleted = [...this.deleted].filter((path) => !(path in files))
     if (deleted.length > 0) patch.deletedFiles = deleted
     return { patch, revision: this._revision }
+  }
+
+  /** `true` when this editor has a whiteboard, so a message may carry a picture of it. */
+  get hasWhiteboard(): boolean {
+    return this.options.source.whiteboardPng !== undefined
+  }
+
+  /**
+   * A picture of the whiteboard, but only when the drawing changed since the last one handed out
+   * (or `force` is set, for a message that is being sent again). Drawing a picture takes tens of
+   * milliseconds, so it is done when a message is sent and never while the candidate draws.
+   */
+  async whiteboardPng(force = false): Promise<string | null> {
+    const { source } = this.options
+    if (!source.whiteboardPng) return null
+    const version = source.whiteboard?.()?.sceneVersion ?? null
+    if (!force && version !== null && version === this.exportedVersion) return null
+    try {
+      const png = await source.whiteboardPng()
+      if (png !== null) this.exportedVersion = version
+      return png
+    } catch (err) {
+      // The interviewer still gets the drawing as text; a failed picture must not block a message.
+      // Logged, so a picture that goes missing can be traced rather than look like "no change".
+      console.warn(
+        'The whiteboard picture could not be drawn; the message is sent without it.',
+        err,
+      )
+      return null
+    }
+  }
+
+  /** The last picture did not reach the server, so the next message must carry one again. */
+  resetWhiteboardExport(): void {
+    this.exportedVersion = null
   }
 
   /** Sends now if anything changed since the last send. */

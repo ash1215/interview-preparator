@@ -1,0 +1,8 @@
+{
+  "id": "hld-payment-system",
+  "slug": "payment-system",
+  "title": "Design a payment processing system",
+  "difficulty": "hard",
+  "category": "fintech_transactional",
+  "topics": ["consistency_consensus", "fault_tolerance_dr", "observability_security"]
+}

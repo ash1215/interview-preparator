@@ -1,0 +1,8 @@
+{
+  "id": "hld-rag-assistant",
+  "slug": "rag-assistant",
+  "title": "Design a document question-answering assistant",
+  "difficulty": "medium",
+  "category": "ai_ml_systems",
+  "topics": ["caching", "messaging_queues", "observability_security"]
+}

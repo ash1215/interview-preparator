@@ -1,4 +1,5 @@
-// High-level system-design round (PRD §3.3). Phase 9 adds the whiteboard topology and image.
+// High-level system-design round (PRD §3.3). The candidate draws on a whiteboard and writes four
+// note tabs; the interviewer reads both as text, and sees a picture of the board when it changes.
 import { HldRoundConfigSchema, emptyWorkspaceState, type HldRoundConfig } from '@ip/shared'
 import { hldRubric } from './rubrics'
 import type { PhaseDefinition, RoundBlueprint } from './types'
@@ -21,6 +22,13 @@ const ESTIMATION: Record<HldRoundConfig['boeEstimationDepth'], string> = {
   rigorous_math:
     'Ask for careful back-of-envelope math on traffic, storage and bandwidth, and check their arithmetic.',
 }
+
+const WORKSPACE = [
+  'The candidate has a whiteboard and four note tabs: requirements, estimation, api and data-model. They arrive as <whiteboard> and <note> elements.',
+  'Ask the candidate to put things on the board rather than drawing or listing them yourself. When something they say is missing from the board or the notes, ask them to add it.',
+  'Check the drawing against what they say: components that are not connected, arrows with no label, an unlabeled box, a component named in chat but not drawn. Point at these one at a time.',
+  'When the board changes between turns, <changes> says how. React to what is new instead of describing the whole board again.',
+].join('\n')
 
 const LEAD: Record<HldRoundConfig['interviewerLedVsCandidateLed'], string> = {
   candidate_led:
@@ -59,7 +67,7 @@ function phases(config: HldRoundConfig): PhaseDefinition[] {
       startFraction: at,
       endFraction: 0.5,
       interviewerDirective:
-        'Have the candidate lay out the main components, data flow, API and data model. Refer to what is on the whiteboard.',
+        'Have the candidate draw the main components and the data flow on the whiteboard, and write the API and data model in the notes. Refer to what is on the board by name.',
     },
     {
       id: 'deep_dive',
@@ -67,7 +75,7 @@ function phases(config: HldRoundConfig): PhaseDefinition[] {
       startFraction: 0.5,
       endFraction: 0.85,
       interviewerDirective:
-        'Dive into the configured areas one at a time. Press on bottlenecks, failure modes and trade-offs.',
+        'Dive into the configured areas one at a time. Ask the candidate to show the change on the whiteboard, and press on bottlenecks, failure modes and trade-offs.',
     },
     {
       id: 'wrap_up',
@@ -110,6 +118,7 @@ export const hldBlueprint: RoundBlueprint<HldRoundConfig> = {
       LEVEL[config.targetLevel],
       ESTIMATION[config.boeEstimationDepth],
       LEAD[config.interviewerLedVsCandidateLed],
+      WORKSPACE,
       `Deep-dive areas: ${config.deepDiveAreas.join(', ')}.`,
     ]
     if (!problem) {

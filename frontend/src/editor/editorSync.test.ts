@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VirtualFile, WorkspacePatch } from '@ip/shared'
 import { ManualTimers } from '../test/fakes'
 import { EditorSync, SYNC_DEBOUNCE_MS, type EditorSource } from './editorSync'
@@ -129,5 +129,91 @@ describe('EditorSync', () => {
     sync.markChanged()
     timers.fireNext()
     expect(sent[0]?.patch.umlMermaid).toBeNull()
+  })
+})
+
+describe('EditorSync in a design round', () => {
+  let version: number
+  let pngs: (string | null)[]
+  let exports: number
+  let failExport: boolean
+
+  function makeBoard() {
+    return new EditorSync({
+      source: {
+        ...source,
+        notes: () => ({ requirements: 'reads >> writes', estimation: '' }),
+        whiteboard: () => ({ elements: [{ id: 'a', type: 'rectangle' }], sceneVersion: version }),
+        whiteboardPng: async () => {
+          exports += 1
+          if (failExport) throw new Error('canvas lost')
+          return pngs.shift() ?? null
+        },
+      },
+      timers,
+      send: (patch, revision) => {
+        sent.push({ patch, revision })
+        return true
+      },
+    })
+  }
+
+  beforeEach(() => {
+    version = 10
+    pngs = ['PNG-1', 'PNG-2', 'PNG-3']
+    exports = 0
+    failExport = false
+  })
+
+  it('puts the notes, the drawing and its version in the patch', () => {
+    const { patch } = makeBoard().snapshot()
+    expect(patch.notes).toEqual({ requirements: 'reads >> writes', estimation: '' })
+    expect(patch.whiteboardElements).toEqual([{ id: 'a', type: 'rectangle' }])
+    expect(patch.whiteboardSceneVersion).toBe(10)
+  })
+
+  it('has a whiteboard only when the source can draw a picture', () => {
+    expect(makeBoard().hasWhiteboard).toBe(true)
+    expect(make().hasWhiteboard).toBe(false)
+  })
+
+  it('draws a picture once per version of the drawing', async () => {
+    const sync = makeBoard()
+    expect(await sync.whiteboardPng()).toBe('PNG-1')
+    expect(await sync.whiteboardPng()).toBeNull()
+    expect(exports).toBe(1)
+    version = 11
+    expect(await sync.whiteboardPng()).toBe('PNG-2')
+  })
+
+  it('draws it again when asked to, for a message sent a second time', async () => {
+    const sync = makeBoard()
+    await sync.whiteboardPng()
+    expect(await sync.whiteboardPng(true)).toBe('PNG-2')
+  })
+
+  it('draws it again after a picture did not reach the server', async () => {
+    const sync = makeBoard()
+    await sync.whiteboardPng()
+    sync.resetWhiteboardExport()
+    expect(await sync.whiteboardPng()).toBe('PNG-2')
+  })
+
+  it('sends no picture for an empty board, and keeps trying later', async () => {
+    pngs = [null, 'PNG-LATER']
+    const sync = makeBoard()
+    expect(await sync.whiteboardPng()).toBeNull()
+    expect(await sync.whiteboardPng()).toBe('PNG-LATER')
+  })
+
+  it('lets the message go without a picture when drawing it fails, and says so', async () => {
+    failExport = true
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const sync = makeBoard()
+    expect(await sync.whiteboardPng()).toBeNull()
+    expect(warn).toHaveBeenCalledTimes(1)
+    failExport = false
+    expect(await sync.whiteboardPng()).toBe('PNG-1')
+    warn.mockRestore()
   })
 })

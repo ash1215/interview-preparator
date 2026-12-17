@@ -93,6 +93,24 @@ describe('applyWorkspacePatch', () => {
     expect(b.whiteboardElements).toEqual([{ id: 'e1' }])
   })
 
+  it('derives the topology text from the scene and clears it with the scene', () => {
+    const elements = [
+      { id: 'a', type: 'rectangle', x: 0, y: 0, width: 100, height: 60 },
+      { id: 't', type: 'text', text: 'Cache', containerId: 'a', x: 5, y: 5, width: 40, height: 20 },
+    ]
+    const a = applyWorkspacePatch(emptyWorkspaceState(), { whiteboardElements: elements })
+    expect(a.state.whiteboardTopologyText).toContain('[n1] box: "Cache"')
+
+    const same = applyWorkspacePatch(a.state, { whiteboardElements: [...elements] })
+    expect(same.changed).toBe(false)
+
+    const cleared = applyWorkspacePatch(a.state, { whiteboardElements: null })
+    expect(cleared.state.whiteboardTopologyText).toBeNull()
+    expect(
+      applyWorkspacePatch(a.state, { whiteboardElements: [] }).state.whiteboardTopologyText,
+    ).toBeNull()
+  })
+
   it('detects an unchanged whiteboard by value, not identity', () => {
     const a = applyWorkspacePatch(emptyWorkspaceState(), { whiteboardElements: [{ id: 'e1' }] })
     const b = applyWorkspacePatch(a.state, { whiteboardElements: [{ id: 'e1' }] })

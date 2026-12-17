@@ -325,3 +325,63 @@ describe('scorecard content from the server is shown as text', () => {
     expect(screen.getByText('<img src=x onerror="alert(1)">')).toBeTruthy()
   })
 })
+
+describe('the replay of a design round', () => {
+  const TOPOLOGY = 'Components (2):\n  [n1] box: "API Gateway"\n  [n2] box: "Cache"'
+
+  function designSnapshot(withImage: boolean): ReplaySnapshotDto {
+    return {
+      ...makeSnapshot('s2', 2, '', {
+        files: {},
+        activeFilePath: null,
+        whiteboardTopologyText: TOPOLOGY,
+        notes: { requirements: 'Redirects must be fast', estimation: '   ' },
+      }),
+      whiteboardImage: withImage,
+    }
+  }
+
+  it('shows the picture of the board, what the interviewer read from it, and the notes', async () => {
+    backend.snapshots = [designSnapshot(true)]
+    renderReport()
+    const image = (await screen.findByAltText(
+      'The whiteboard at this point of the interview',
+    )) as HTMLImageElement
+    expect(image.getAttribute('src')).toBe('/api/v1/interviews/int-1/snapshots/s2/whiteboard.png')
+    expect(screen.getByText(/API Gateway/)).toBeTruthy()
+    expect(screen.getByText('Requirements notes')).toBeTruthy()
+    expect(screen.getByText('Redirects must be fast')).toBeTruthy()
+    // A note with only blanks is not shown.
+    expect(screen.queryByText('Estimation notes')).toBeNull()
+    expect(screen.queryByText('No files in this state.')).toBeNull()
+  })
+
+  it('shows the text of the board when there is no picture, and does not call it missing files', async () => {
+    backend.snapshots = [designSnapshot(false)]
+    renderReport()
+    await screen.findByText(/API Gateway/)
+    expect(screen.queryByAltText(/whiteboard/i)).toBeNull()
+    expect(screen.queryByText('No files in this state.')).toBeNull()
+  })
+
+  it('says the replay shows the whiteboard, not code, for a design round', async () => {
+    backend.detail = {
+      ...backend.detail,
+      interview: { ...backend.detail.interview, roundType: 'hld' },
+    }
+    backend.snapshots = [designSnapshot(true)]
+    renderReport()
+    await screen.findByText(/API Gateway/)
+    expect(screen.getByText(/see the whiteboard and notes at that moment/)).toBeTruthy()
+    expect(screen.queryByText(/your code and test results/)).toBeNull()
+  })
+
+  it('falls back to the text when the picture cannot be loaded', async () => {
+    backend.snapshots = [designSnapshot(true)]
+    renderReport()
+    const image = await screen.findByAltText('The whiteboard at this point of the interview')
+    fireEvent.error(image)
+    expect(screen.queryByAltText('The whiteboard at this point of the interview')).toBeNull()
+    expect(screen.getByText(/API Gateway/)).toBeTruthy()
+  })
+})

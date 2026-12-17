@@ -20,6 +20,11 @@ import { AiProviderError, type AiErrorCode } from '../ai/types'
 import { UnknownAiProviderError, type AiProviderRegistry } from '../ai/registry'
 import { assembleTurnPrompt } from '../context/promptAssembler'
 import { loadPreviousSent } from '../context/sentHistory'
+import {
+  decodeWhiteboardPng,
+  saveWhiteboardPng,
+  whiteboardAttachment,
+} from '../context/whiteboardImages'
 import { snapshotToState } from '../context/snapshotMapper'
 import type { LiveWorkspaceCache } from '../context/liveWorkspaceCache'
 import { WorkspacePatchError } from '../context/workspaceMerge'
@@ -184,6 +189,7 @@ export class InterviewCoordinator {
     let candidate: TurnRow
     try {
       if (message.patch) this.deps.workspaces.applyPatch(this.id, message.patch)
+      if (message.whiteboardPngBase64) await this.acceptWhiteboardPng(message.whiteboardPngBase64)
       const snapshot = this.deps.workspaces.persistSnapshot(this.id)
       candidate = this.deps.repos.turns.append({
         interviewId: this.id,
@@ -206,6 +212,32 @@ export class InterviewCoordinator {
     this.rememberClientTurn(message.clientTurnId, candidate.id)
     this.deps.broadcast({ type: 'turn.committed', candidateTurn: toTurnDto(candidate) })
     await this.runAiTurn(candidate)
+  }
+
+  /**
+   * Stores the picture of the whiteboard that came with a message, when it is a real PNG and the
+   * board has something on it. A bad picture is dropped: the turn still has the text description.
+   */
+  private async acceptWhiteboardPng(base64: string): Promise<void> {
+    const { workspaces, interviewFs, log } = this.deps
+    const state = workspaces.get(this.id)
+    if (state.whiteboardSceneVersion === null || !state.whiteboardElements?.length) return
+    const png = decodeWhiteboardPng(base64)
+    if (!png) {
+      log.warn({ interviewId: this.id }, 'whiteboard picture ignored: not a usable PNG')
+      return
+    }
+    try {
+      const relpath = await saveWhiteboardPng(
+        interviewFs,
+        this.id,
+        state.whiteboardSceneVersion,
+        png,
+      )
+      workspaces.setWhiteboardImage(this.id, relpath)
+    } catch (err) {
+      log.warn({ err, interviewId: this.id }, 'saving the whiteboard picture failed')
+    }
   }
 
   /** The interviewer speaks first. Called when a tab connects; does nothing once turns exist. */
@@ -406,6 +438,15 @@ export class InterviewCoordinator {
       workspace.latestExecution?.verdict !== 'Compile Error'
     const twistDirective = twistDue ? round.twistDirective(problem) : null
 
+    // A picture goes to the AI only when it is new: the board changed since the last turn.
+    const previous = loadPreviousSent(repos, this.id, turnIndex)
+    const imagePath = snapshot.whiteboardImageRelpath
+    const attachment =
+      imagePath !== null && imagePath !== previous?.whiteboardImageRelpath
+        ? await whiteboardAttachment(interviewFs, this.id, imagePath)
+        : null
+    if (turn.abort.signal.aborted) return this.settleAborted(turn, null, false, null)
+
     const userPrompt = assembleTurnPrompt({
       turnIndex,
       phase,
@@ -413,12 +454,13 @@ export class InterviewCoordinator {
       remainingMs,
       constraints: round.constraints,
       workspace,
-      previous: loadPreviousSent(repos, this.id, turnIndex),
+      previous,
       trigger: candidate
         ? { kind: 'candidate', inputMode: 'text', text: candidate.contentText }
         : { kind: 'session_start' },
       twistDirective,
       timeNudge: turnTimeNudge(remainingMs, round.durationMs),
+      whiteboardImage: attachment === null ? null : (provider.whiteboardDelivery ?? 'inline'),
     })
     const debugPrompt = userPrompt.slice(0, MAX_DEBUG_PROMPT_CHARS)
     if (candidate) repos.turns.update(candidate.id, { assembledPromptDebug: debugPrompt })
@@ -442,6 +484,7 @@ export class InterviewCoordinator {
       workspaceDir: paths.root,
       systemPrompt,
       userPrompt,
+      ...(attachment ? { attachments: [attachment] } : {}),
       model: interview.aiModel ?? undefined,
       signal: turn.abort.signal,
     })

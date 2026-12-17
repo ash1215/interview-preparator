@@ -1,0 +1,8 @@
+{
+  "id": "hld-chat-system",
+  "slug": "chat-system",
+  "title": "Design a chat application",
+  "difficulty": "medium",
+  "category": "realtime_collab",
+  "topics": ["messaging_queues", "partitioning", "caching"]
+}

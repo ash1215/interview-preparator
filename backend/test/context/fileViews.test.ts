@@ -16,6 +16,7 @@ function seen(files: WorkspaceState['files']): PreviousSent {
     turnIndex: 2,
     state: state(files, null),
     latestExecutionId: null,
+    whiteboardImageRelpath: null,
     sinceTurn: Object.fromEntries(Object.keys(files).map((p) => [p, 1])),
   }
 }

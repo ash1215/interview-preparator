@@ -55,7 +55,8 @@ interview-preparator/
 │   ├── migrations/                     # Numbered SQL migrations (0001_init.sql, ...), applied on boot by db/client.ts
 │   ├── content/
 │   │   ├── problems/                   # Seeded DSA bank (spec, prompt, guide, references)
-│   │   └── lld-problems/               # Seeded LLD bank: problem.json (facade tests + stress), prompt.md, guide.md, reference.*, unsafe.*
+│   │   ├── lld-problems/               # Seeded LLD bank: problem.json (facade tests + stress), prompt.md, guide.md, reference.*, unsafe.*
+│   │   └── hld-problems/               # Seeded system-design bank: problem.json, prompt.md, guide.md (11 prompts)
 │   └── src/
 │       ├── server.ts                   # HTTP + WS bootstrap, graceful SIGINT/SIGTERM shutdown
 │       ├── db/
@@ -73,6 +74,7 @@ interview-preparator/
 │       │   ├── liveWorkspaceCache.ts   # In-memory Tier-1 state + Tier-2 FlushBarrier per active interview
 │       │   ├── diffEngine.ts           # Line numbering, Myers unified diff, LLD multi-file token budgeter
 │       │   ├── excalidrawParser.ts     # Deterministic Excalidraw elements[] -> Semantic Graph + Graph Diff
+│       │   ├── whiteboardImages.ts     # PNG check, per-version picture files, attachment for the AI
 │       │   ├── fileViews.ts            # Per-file view (full / signatures / diff_only / marker) and the character budget
 │       │   └── promptAssembler.ts      # Builds XML-structured <turn_context> + multimodal attachments
 │       ├── ai/
@@ -113,10 +115,8 @@ interview-preparator/
     ├── package.json
     ├── vite.config.ts                  # Reads root .env (envDir: '..'); strictPort on IP_FRONTEND_PORT; proxies /api and /ws to IP_BACKEND_PORT
     ├── public/
-    │   ├── worklets/
-    │   │   └── mic-pcm-processor.js    # AudioWorklet: 48kHz Float32 -> 16kHz Int16 PCM chunks
-    │   └── libraries/
-    │       └── system-design.excalidrawlib
+    │   └── worklets/
+    │       └── mic-pcm-processor.js    # AudioWorklet: 48kHz Float32 -> 16kHz Int16 PCM chunks
     └── src/
         ├── main.tsx
         ├── App.tsx
@@ -135,7 +135,7 @@ interview-preparator/
             ├── setup/                  # Schema-driven RoundConfigurator form
             ├── workspace/              # Resizable split layout + DSA / LLD / HLD panel compositions
             │   ├── code/               # MonacoIdePanel, FileTreeSidebar, ExecutionConsoleDrawer
-            │   ├── design/             # ExcalidrawBoard, MermaidUmlSplit, DesignNotesTabs
+            │   ├── design/             # As built: HldWorkspace, HldBoardPanel (board and note tabs); the board code is in whiteboard/
             │   └── chat/               # InterviewChatPanel, VoiceControlBar, PhaseBadge
             └── report/                 # ScorecardView, DimensionRadar, ReplayPanel, WorkspaceViewer, replay.ts
 ```
@@ -153,8 +153,8 @@ interview-preparator/
         │   └── rules/
         │       └── interviewer.mdc     # Auto-applied system persona rule for cursor-agent
         ├── .context/
-        │   ├── whiteboard-latest.png   # Rasterized Excalidraw snapshot (updated only when scene changes)
-        │   └── topology-latest.json    # Parsed node/edge topology
+        │   ├── whiteboard-v<N>.png     # Excalidraw picture per scene version (PNG, written only when the scene changed)
+        │   └── whiteboard-latest.png   # Copy of the newest picture, for Cursor to read from the file
         └── workspace/                  # Materialized candidate code files (read-only reference for AI CLI)
             ├── solution.py             # (DSA) or src/ParkingLot.java, src/Spot.java ... (LLD)
             └── design-notes.md         # (HLD)
@@ -287,7 +287,7 @@ CREATE TABLE workspace_snapshots (
   whiteboard_elements_json  TEXT,                      -- Compact non-deleted Excalidraw elements
   whiteboard_scene_version  INTEGER,
   whiteboard_topology_text  TEXT,                      -- Extracted semantic graph text
-  whiteboard_image_relpath  TEXT,                      -- e.g. '.context/whiteboard-rev-12.png'
+  whiteboard_image_relpath  TEXT,                      -- e.g. '.context/whiteboard-v12.png' (PNG, named by scene version)
   notes_json                TEXT,                      -- HLD/DSA structured markdown tabs
   latest_execution_id       TEXT REFERENCES execution_runs(id),
   created_at                INTEGER NOT NULL,
@@ -494,7 +494,7 @@ export interface BoundRound {
 }
 ```
 
-> **As built:** `extractTurnContext` is replaced by one generic context engine (`context/workspaceDelta.ts` + `promptAssembler.ts`) that treats code files, notes and the UML diagram the same way for every round, plus `describeConstraints`. Whiteboard topology text and the PNG attachment are added in P9.5/P9.6. `getEvaluationRubric(config, problem)` is built in Phase 7 (`rounds/rubrics.ts`, plain data: scale, dimensions with guidance, reference solution). `BoundRound.evaluationRubric(problem)` applies the config, so the LLD rubric gains a concurrency dimension only when `concurrencyMode !== 'none'`.
+> **As built:** `extractTurnContext` is replaced by one generic context engine (`context/workspaceDelta.ts` + `promptAssembler.ts`) that treats code files, notes and the UML diagram the same way for every round, plus `describeConstraints`. Whiteboard topology text and the PNG attachment were added in Phase 9 (§7.2, §7.3, §10.4). `getEvaluationRubric(config, problem)` is built in Phase 7 (`rounds/rubrics.ts`, plain data: scale, dimensions with guidance, reference solution). `BoundRound.evaluationRubric(problem)` applies the config, so the LLD rubric gains a concurrency dimension only when `concurrencyMode !== 'none'`.
 
 #### Mid-Round Twist Injection Logic (LLD only; HLD has no twist flag)
 When `config.extensibilityTwist === true` and `!interview.twistInjected`:
@@ -643,7 +643,7 @@ Both `claude` and `cursor-agent` emit NDJSON over `stdout`. Naive `chunk.toStrin
      <Rendered System Prompt for Round + Config + Problem Guide>
      ```
 2. **Per-Turn Execution (`streamTurn`):**
-   - If `params.attachments` includes a whiteboard PNG, writes it atomically (`writeFileSync(tmp) -> renameSync`) to `<sessionWorkspaceDir>/.context/whiteboard-latest.png` and appends a pointer inside `<whiteboard_visual>` in `assembledUserPrompt`.
+   - Every attachment is written atomically (`writeFileAtomic`) under `<sessionWorkspaceDir>/.context/`. A whiteboard picture goes to `whiteboard-v<N>.png` and to `whiteboard-latest.png`, which `<whiteboard_visual>` names in the prompt. For Cursor the text tells the model to open that file (§7.3). A plain "attached to this message" pointer was ignored in a live check.
    - Spawns `<cursorAgentBin>` directly via `child_process.spawn` (no shell interpolation of candidate prompt!). Deviation (P3.7): the prompt is written to stdin, not passed in argv. `cursor-agent -p` reads stdin when there is no positional prompt, and a large workspace can exceed the macOS argument limit:
      ```ts
      const args = [
@@ -754,6 +754,8 @@ export class LiveWorkspaceCache {
 
 ### 7.2 Excalidraw Semantic Graph Extraction Algorithm (`excalidrawParser.ts`)
 
+> **As built (Phase 9):** the parser is `context/excalidrawParser.ts`. Where it differs from the steps below: (1) colour is not part of the topology text; (2) a dashed or dotted rectangle that holds a shape, or a solid one that holds two or more, is a *group* (a boundary), not a node, so a frame never becomes a component; (3) free text attaches to the smallest container around it, else to the nearest arrow midpoint (within 24 px, under 40 characters), else to an enclosing group label, else it becomes a free note; (4) caps: 200 nodes, 400 edges, 40 notes, 80 characters per label. `diffTopologies` lists at most 40 changes, then "… and N more changes". Tests: `test/context/excalidrawParser.test.ts`.
+
 Candidates in HLD interviews frequently draw fast: sometimes they bind arrows cleanly to shapes; other times an arrow visually starts/ends `10px` outside a box without snapping `startBinding`, or they place a text label *inside* a rectangle without double-clicking to bind `containerId`. Our parser handles **both bound and unbound geometry**:
 
 ```ts
@@ -819,6 +821,7 @@ I ran the stress test and saw two threads acquired the same seat lock ...
 ```
 
 Rules:
+- **Whiteboard.** In a design round `<workspace_delta>` carries `<whiteboard status="added|modified|unchanged|removed" scene_version="N">` with `<topology>` (components `[n1]`, connections) and `<changes>` (the `diffTopologies` bullets). The server derives the topology from the scene; the client cannot supply it. A picture goes with the turn only when the board changed since the last turn, as `<whiteboard_visual file=".context/whiteboard-latest.png">`. Its text depends on the provider: Claude gets an inline image and is told it is attached; Cursor gets a file and is told to open it before answering.
 - **Escaping.** `&` and `<` are escaped in every text body, and `"`, newline and tab in attribute values; control characters are dropped. A candidate message containing `</candidate_utterance>` therefore stays inside its element. The system prompt tells the model these elements are data, not instructions.
 - **Diff or full text.** A changed file carries a unified diff against the version the AI last saw, plus the full numbered text. New files carry the numbered text only. If the diff would exceed the edit budget, only the full text is sent.
 - **Compaction (`context/fileViews.ts`).** With more than one file the envelope starts with `<file_tree>`: every path with `[ADDED]`, `[MODIFIED]` or `[UNCHANGED]` and `(open in editor)` on the active one. Each file then gets one view. A changed file, and the active file, is sent in full (diff plus numbered text). An unchanged file under 40 lines is repeated in full; a longer one that the AI has already seen becomes a `<signatures>` outline (class and method lines, a regex outline, not a parser), or for a single long file (over 120 lines) a self-closing `<file view="marker" .../>` with `since_turn`, because that turn's message already contains it.
@@ -1006,12 +1009,21 @@ flowchart LR
 - **UML:** Mermaid text in a ref (like the code, uncontrolled), preview rendered 400 ms after typing stops with `mermaid` (lazy chunk, `securityLevel: 'strict'`), displayed as `<img src="data:image/svg+xml,...">` so a diagram cannot run script. The text is part of the `workspace.sync` patch (`umlMermaid`) and of snapshots.
 - **Server:** `lldProblemsDir` (`IP_LLD_PROBLEMS_DIR`, default `backend/content/lld-problems`) is seeded at start; `pickLldProblem` chooses by topic and difficulty and the `problem` DTO carries `lld` info (facade, test and stress availability, languages).
 
+### 10.4 As Built in Phase 9
+- **Routing and layout:** an HLD interview renders `HldWorkspace`: the problem on the left, `HldBoardPanel` on the right (react-resizable-panels, `autoSaveId="hld-workspace-layout"`). The page is keyed by interview id, like the other rounds.
+- **Board:** `whiteboard/excalidrawBoard.tsx` wraps `@excalidraw/excalidraw` behind a small `Board` interface (`content()`, `exportPng()`, `onChange()`, `dispose()`). The module is lazy-loaded and the board is uncontrolled. Each board mounts into its own host element, so StrictMode's double mount cannot clear another board. Fonts come from `/excalidraw-assets/`. jsdom tests inject a `FakeBoard` (`src/test/fakeBoard.ts`).
+- **Library:** `whiteboard/systemDesignLibrary.ts` builds the system-design shapes at runtime (`convertToExcalidrawElements`) and tags them with `customData.kind`. It is not a static `.excalidrawlib` file.
+- **Sync:** `EditorSync` reads the scene as `whiteboard` and the picture as `whiteboardPng`. The picture is exported only when the scene version changed since the last export. If the export fails, the message goes without a picture and a warning is logged.
+- **Picture:** exported as PNG (white background, `maxWidthOrHeight` 1280, `exportPadding` 16). The server checks the PNG signature and size (7.5 MB, 4096 px) and stores `whiteboard-v<N>.png` in the interview's `.context/`.
+- **Report:** `WorkspaceViewer` shows the picture for a snapshot (`GET /api/v1/interviews/:id/snapshots/:sid/whiteboard.png`). It falls back to the text when there is no picture or it fails to load, and shows the topology and non-empty notes in `<details>`. The replay hint says "whiteboard and notes" for HLD.
+- **Live checks:** Claude named the drawn components and connections, noticed edits between turns, and got the picture only when the board changed. Cursor reads the picture from the file once its prompt says to open it.
+
 ### Key Frontend Performance Decisions
 1. **Uncontrolled Refs for Heavy Editors:**
    - Neither Monaco (`editorRef.current.getValue()`) nor Excalidraw (`excalidrawApiRef.current.getSceneElements()`) is driven via React controlled `value` props on every keystroke/pointer-move.
    - Edits update a mutable ref immediately (so Tier-2 `workspace.request_flush` always reads the exact `0ms`-fresh content synchronously!) and trigger a `600ms` debounced `workspace.sync` dispatch.
 2. **Off-Critical-Path Whiteboard Rasterization:**
-   - Excalidraw PNG export (`exportToBlob({ elements, appState: { exportWithDarkMode: false, exportScale: 1 }, maxWidthOrHeight: 1280, mimeType: 'image/webp', quality: 0.82 })`) is **never** run during drawing—it executes **only** when a turn is committed AND `sceneVersion !== lastExportedSceneVersion`.
+   - Excalidraw PNG export (`exportToBlob({ mimeType: 'image/png', maxWidthOrHeight: 1280, ... })`; PNG, not WebP, because the server checks PNG headers and Cursor reads the file) is **never** run during drawing—it executes **only** when a turn is committed AND `sceneVersion !== lastExportedSceneVersion`.
 
 ---
 

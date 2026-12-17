@@ -1,0 +1,8 @@
+{
+  "id": "hld-news-feed",
+  "slug": "news-feed",
+  "title": "Design a social news feed",
+  "difficulty": "medium",
+  "category": "read_heavy",
+  "topics": ["caching", "messaging_queues", "partitioning"]
+}

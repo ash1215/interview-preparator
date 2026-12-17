@@ -1,0 +1,8 @@
+{
+  "id": "hld-distributed-kv-store",
+  "slug": "distributed-kv-store",
+  "title": "Design a distributed key-value store",
+  "difficulty": "hard",
+  "category": "storage_infra",
+  "topics": ["partitioning", "consistency_consensus", "fault_tolerance_dr"]
+}

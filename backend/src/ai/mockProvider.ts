@@ -8,6 +8,7 @@ import {
   type InterviewerAiProvider,
   type StreamTurnParams,
   type StructuredEvalParams,
+  type WhiteboardDelivery,
 } from './types'
 
 export interface MockTurnScript {
@@ -25,6 +26,8 @@ export interface MockTurnScript {
 
 export interface MockProviderOptions {
   id?: AiProviderId
+  /** Mirrors the real provider, so a test sees the same whiteboard wording the user would. */
+  whiteboardDelivery?: WhiteboardDelivery
   /** Chooses the script for each turn. `index` counts turns from 0 for this provider. */
   reply: (params: StreamTurnParams, index: number) => MockTurnScript
   /**
@@ -37,6 +40,7 @@ export interface MockProviderOptions {
 
 export class MockAiProvider implements InterviewerAiProvider {
   readonly id: AiProviderId
+  readonly whiteboardDelivery: WhiteboardDelivery | undefined
   /** Every turn request, in order. Tests assert on this. */
   readonly turns: StreamTurnParams[] = []
   readonly sessions: CreateSessionParams[] = []
@@ -47,6 +51,7 @@ export class MockAiProvider implements InterviewerAiProvider {
 
   constructor(private readonly options: MockProviderOptions) {
     this.id = options.id ?? 'mock'
+    this.whiteboardDelivery = options.whiteboardDelivery
   }
 
   async createProviderSession(params: CreateSessionParams): Promise<string> {

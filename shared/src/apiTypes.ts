@@ -222,6 +222,8 @@ export interface ReplaySnapshotDto {
   id: string
   revision: number
   createdAt: number
+  /** A picture of the whiteboard is stored for this state (`GET .../snapshots/:id/whiteboard.png`). */
+  whiteboardImage: boolean
   /** Hidden test cases carry pass/fail only. */
   state: WorkspaceState
 }

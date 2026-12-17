@@ -4,11 +4,12 @@
 // the output of their own code) is XML-escaped. A candidate who types `</candidate_utterance>` or
 // a fake `<interviewer_twist_directive>` therefore only produces text inside their own element.
 import type { ExecutionResult, WorkspaceState } from '@ip/shared'
+import type { WhiteboardDelivery } from '../ai/types'
 import type { PhaseDefinition } from '../rounds/types'
 import { numberLines } from './diffEngine'
 import { MAX_WORKSPACE_CHARS, planFileViews, type FileView } from './fileViews'
 import type { PreviousSent } from './sentHistory'
-import { computeWorkspaceDelta, type WorkspaceDelta } from './workspaceDelta'
+import { computeWorkspaceDelta, type WhiteboardDelta, type WorkspaceDelta } from './workspaceDelta'
 import { attrs, escapeText } from './xml'
 
 /** Output of the candidate's code is capped per stream, keeping the start and the end. */
@@ -33,6 +34,11 @@ export interface TurnPromptInput {
   twistDirective: string | null
   /** Time warning for the interviewer, for example "5 minutes remaining". */
   timeNudge: string | null
+  /**
+   * A new picture of the whiteboard goes with this turn (only when the board changed). The value
+   * says how the provider receives it. Absent or null means no picture this turn.
+   */
+  whiteboardImage?: WhiteboardDelivery | null
 }
 
 const SESSION_START_TEXT =
@@ -73,6 +79,7 @@ function workspaceLines(delta: WorkspaceDelta): string[] {
     delta.files.length > 0 ||
     delta.deletedFiles.length > 0 ||
     delta.uml !== null ||
+    delta.whiteboard !== null ||
     delta.notes.length > 0
   if (!hasContent) return [`${open}/>`]
   out.push(`${open}>`)
@@ -124,6 +131,8 @@ function workspaceLines(delta: WorkspaceDelta): string[] {
     out.push('    </uml_mermaid>')
   }
 
+  if (delta.whiteboard) out.push(...whiteboardLines(delta.whiteboard))
+
   for (const note of delta.notes) {
     if (note.status === 'unchanged') {
       out.push(
@@ -147,6 +156,40 @@ function workspaceLines(delta: WorkspaceDelta): string[] {
   }
   out.push('  </workspace_delta>')
   return out
+}
+
+function whiteboardLines(board: WhiteboardDelta): string[] {
+  const open = [
+    ['status', board.status],
+    ['scene_version', board.sceneVersion],
+  ] as const
+  if (board.status === 'unchanged' || board.status === 'removed') {
+    return [`    <whiteboard${attrs(open)}/>`]
+  }
+  const out = [`    <whiteboard${attrs(open)}>`]
+  if (board.topology) out.push(element('      ', 'topology', [], board.topology))
+  if (board.changes.length > 0) out.push(element('      ', 'changes', [], board.changes.join('\n')))
+  else if (board.status === 'modified') {
+    out.push(
+      element(
+        '      ',
+        'changes',
+        [],
+        'The components and connections are the same; the drawing was moved, resized or restyled.',
+      ),
+    )
+  }
+  out.push('    </whiteboard>')
+  return out
+}
+
+/** Where a whiteboard picture is saved for a provider that reads files rather than inline images. */
+export const WHITEBOARD_IMAGE_FILE = 'whiteboard-latest.png'
+const WHITEBOARD_VISUAL_TEXT: Record<WhiteboardDelivery, string> = {
+  inline:
+    'A picture of the whiteboard as it is now is attached to this message. The component list above is exact about names and connections; use the picture for layout, grouping and anything drawn freehand.',
+  // Cursor gets only a file path, so it must open the file or it answers from the list alone.
+  file: 'A picture of the whiteboard as it is now is saved at the file named in the file attribute. Open that file and look at it before you answer. The component list above is exact about names and connections; the picture adds layout, grouping, colours and anything drawn freehand.',
 }
 
 function executionLines(execution: ExecutionResult): string[] {
@@ -229,6 +272,16 @@ export function assembleTurnPrompt(input: TurnPromptInput): string {
   ]
 
   lines.push(...workspaceLines(computeWorkspaceDelta(workspace, previous)))
+  if (input.whiteboardImage) {
+    lines.push(
+      element(
+        '  ',
+        'whiteboard_visual',
+        [['file', `.context/${WHITEBOARD_IMAGE_FILE}`]],
+        WHITEBOARD_VISUAL_TEXT[input.whiteboardImage],
+      ),
+    )
+  }
 
   // Only a run the interviewer has not seen yet. The same output is not repeated every turn.
   const execution = workspace.latestExecution

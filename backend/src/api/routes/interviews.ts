@@ -4,6 +4,7 @@ import {
   CreateInterviewRequestSchema,
   EndInterviewRequestSchema,
   ListInterviewsQuerySchema,
+  HldRoundConfigSchema,
   LldRoundConfigSchema,
   type CreateInterviewRequest,
   type EndInterviewRequest,
@@ -14,9 +15,11 @@ import {
 } from '@ip/shared'
 import { isKnownProviderId } from '../../ai/providerIds'
 import { redactForClient, snapshotToState } from '../../context/snapshotMapper'
+import { readWhiteboardImage } from '../../context/whiteboardImages'
 import { toInterviewDto, toInterviewSummaryDto, toTurnDto } from '../../db/mappers'
 import { evaluationRowToScorecard } from '../../db/repositories/evaluationRepo'
 import { EndInterviewError } from '../../orchestrator/orchestrator'
+import { pickHldProblem } from '../../rounds/hldProblemBank'
 import { pickLldProblem } from '../../rounds/lldProblemBank'
 import { pickCuratedProblem } from '../../rounds/problemBank'
 import { initialPhaseId } from '../../rounds/registry'
@@ -28,6 +31,8 @@ import { validate, validated } from '../middleware/validate'
 const IdParams = z.object({
   id: z.string().regex(INTERVIEW_ID_PATTERN, 'must be an interview id'),
 })
+
+const SnapshotParams = IdParams.extend({ snapshotId: z.string().min(1).max(100) })
 
 export function interviewRoutes(deps: ApiDeps): Router {
   const { repos, interviewFs, orchestrator, log } = deps
@@ -70,6 +75,14 @@ export function interviewRoutes(deps: ApiDeps): Router {
     if (problemId === null && body.roundType === 'lld' && body.customPrompt === undefined) {
       const config = LldRoundConfigSchema.parse(body.config)
       const picked = pickLldProblem(repos.problems.list({ roundType: 'lld' }), config)
+      problemId = picked?.id ?? null
+    }
+
+    // A system-design round takes a prompt from its bank: the domain asked for, at a level-sized
+    // difficulty. With an empty bank the interviewer chooses one.
+    if (problemId === null && body.roundType === 'hld' && body.customPrompt === undefined) {
+      const config = HldRoundConfigSchema.parse(body.config)
+      const picked = pickHldProblem(repos.problems.list({ roundType: 'hld' }), config)
       problemId = picked?.id ?? null
     }
 
@@ -168,11 +181,29 @@ export function interviewRoutes(deps: ApiDeps): Router {
         id: row.id,
         revision: row.revision,
         createdAt: row.createdAt,
+        whiteboardImage: row.whiteboardImageRelpath !== null,
         state: redactForClient(snapshotToState(row, loadExecution)),
       })),
     }
     res.json({ data: replay })
   })
+
+  /** The picture of the whiteboard stored with one snapshot. */
+  router.get(
+    '/interviews/:id/snapshots/:snapshotId/whiteboard.png',
+    validate('params', SnapshotParams),
+    async (_req, res) => {
+      const { id, snapshotId } = validated<z.infer<typeof SnapshotParams>>(res, 'params')
+      const snapshot = repos.snapshots.getById(snapshotId)
+      if (!snapshot || snapshot.interviewId !== id || !snapshot.whiteboardImageRelpath) {
+        throw notFound('No whiteboard picture for this snapshot')
+      }
+      const bytes = await readWhiteboardImage(interviewFs, id, snapshot.whiteboardImageRelpath)
+      if (!bytes) throw notFound('The whiteboard picture is no longer stored')
+      // Stored pictures never change (the name carries the scene version), so they can be cached.
+      res.type('image/png').set('Cache-Control', 'private, max-age=3600').send(bytes)
+    },
+  )
 
   router.delete('/interviews/:id', validate('params', IdParams), async (_req, res) => {
     const { id } = validated<z.infer<typeof IdParams>>(res, 'params')

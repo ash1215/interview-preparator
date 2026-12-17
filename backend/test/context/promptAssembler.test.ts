@@ -28,6 +28,7 @@ function previous(overrides: Partial<PreviousSent> = {}): PreviousSent {
     turnIndex: 2,
     state: state({ revision: 2 }),
     latestExecutionId: null,
+    whiteboardImageRelpath: null,
     sinceTurn: {},
     ...overrides,
   }
@@ -272,6 +273,24 @@ describe('assembleTurnPrompt: what is sent when', () => {
       '<interviewer_twist_directive>\nAdd a rule.\n  </interviewer_twist_directive>',
     )
     expect(both).toContain('<time_nudge>\n5 minutes left\n  </time_nudge>')
+  })
+
+  it('tells a file-reading provider to open the saved picture', () => {
+    const prompt = assembleTurnPrompt(input({ whiteboardImage: 'file' }))
+    expect(prompt).toContain('<whiteboard_visual file=".context/whiteboard-latest.png">')
+    expect(prompt).toContain('Open that file and look at it before you answer.')
+    expect(prompt).not.toContain('is attached to this message')
+  })
+
+  it('tells an inline-image provider the picture is attached', () => {
+    const prompt = assembleTurnPrompt(input({ whiteboardImage: 'inline' }))
+    expect(prompt).toContain('is attached to this message')
+    expect(prompt).not.toContain('Open that file')
+  })
+
+  it('adds no visual when there is no new picture', () => {
+    expect(assembleTurnPrompt(input({ whiteboardImage: null }))).not.toContain('whiteboard_visual')
+    expect(assembleTurnPrompt(input())).not.toContain('whiteboard_visual')
   })
 })
 

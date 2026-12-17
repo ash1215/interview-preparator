@@ -130,7 +130,11 @@ export function ReportPage({ interviewId, pollMs }: { interviewId: string; pollM
       <ScorecardView scorecard={evaluation} onJump={jump} />
       <section className="card" aria-labelledby="replay-title" ref={replayRef}>
         <h2 id="replay-title">Replay</h2>
-        <p className="muted">Click a turn to see your code and test results at that moment.</p>
+        <p className="muted">
+          {interview.roundType === 'hld'
+            ? 'Click a turn to see the whiteboard and notes at that moment.'
+            : 'Click a turn to see your code and test results at that moment.'}
+        </p>
         {replay.isPending && <p className="muted">Loading the replay…</p>}
         {replay.isError && (
           <p className="field__error" role="alert">
@@ -139,6 +143,7 @@ export function ReportPage({ interviewId, pollMs }: { interviewId: string; pollM
         )}
         {replay.isSuccess && (
           <ReplayPanel
+            interviewId={interviewId}
             turns={turns}
             snapshots={replay.data.snapshots}
             annotations={evaluation.timeline}

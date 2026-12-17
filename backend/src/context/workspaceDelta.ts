@@ -1,6 +1,7 @@
 // What changed in the workspace since the interviewer last saw it (DESIGN §7.3, PRD §7.3).
 import type { WorkspaceState } from '@ip/shared'
 import { splitLines, unifiedDiff } from './diffEngine'
+import { diffTopologies, parseExcalidraw, renderTopology } from './excalidrawParser'
 import type { PreviousSent } from './sentHistory'
 
 /** An unchanged file at or above this many lines is replaced by a one-line marker. */
@@ -35,6 +36,16 @@ export interface UmlDelta {
   diff: string | null
 }
 
+/** The whiteboard as the interviewer should hear about it this turn. */
+export interface WhiteboardDelta {
+  status: 'added' | 'modified' | 'unchanged' | 'removed'
+  sceneVersion: number | null
+  /** The components and connections now on the board. `null` when unchanged or removed. */
+  topology: string | null
+  /** What differs from the board the interviewer last saw. Empty for a first look or a layout-only edit. */
+  changes: string[]
+}
+
 export interface WorkspaceDelta {
   revision: number
   previousRevision: number | null
@@ -43,6 +54,7 @@ export interface WorkspaceDelta {
   files: FileDelta[]
   deletedFiles: string[]
   uml: UmlDelta | null
+  whiteboard: WhiteboardDelta | null
   notes: NoteDelta[]
   /** Any file, note or diagram content changed. */
   changed: boolean
@@ -111,6 +123,9 @@ export function computeWorkspaceDelta(
     }
   }
 
+  const whiteboard = whiteboardDelta(current, before)
+  if (whiteboard && whiteboard.status !== 'unchanged') changed = true
+
   const notes: NoteDelta[] = []
   for (const name of Object.keys(current.notes).sort()) {
     const content = current.notes[name] ?? ''
@@ -135,7 +150,37 @@ export function computeWorkspaceDelta(
     files,
     deletedFiles,
     uml,
+    whiteboard,
     notes,
     changed,
   }
+}
+
+function whiteboardDelta(
+  current: WorkspaceState,
+  before: WorkspaceState | null,
+): WhiteboardDelta | null {
+  const now = parseExcalidraw(current.whiteboardElements)
+  const nowText = renderTopology(now)
+  const hasBoard = (state: WorkspaceState | null): boolean =>
+    (state?.whiteboardElements?.length ?? 0) > 0
+  const sceneVersion = current.whiteboardSceneVersion
+
+  if (!hasBoard(current)) {
+    return hasBoard(before)
+      ? { status: 'removed', sceneVersion, topology: null, changes: [] }
+      : null
+  }
+  if (!hasBoard(before)) {
+    return { status: 'added', sceneVersion, topology: nowText, changes: [] }
+  }
+  const was = parseExcalidraw(before?.whiteboardElements)
+  const changes = diffTopologies(was, now)
+  const redrawn =
+    sceneVersion !== (before?.whiteboardSceneVersion ?? null) ||
+    JSON.stringify(current.whiteboardElements) !== JSON.stringify(before?.whiteboardElements)
+  if (changes.length === 0 && !redrawn) {
+    return { status: 'unchanged', sceneVersion, topology: null, changes: [] }
+  }
+  return { status: 'modified', sceneVersion, topology: nowText, changes }
 }

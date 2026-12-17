@@ -7,6 +7,7 @@ import {
   type WorkspacePatch,
   type WorkspaceState,
 } from '@ip/shared'
+import { parseExcalidraw, renderTopology } from './excalidrawParser'
 
 export class WorkspacePatchError extends Error {
   constructor(message: string) {
@@ -89,6 +90,12 @@ export function applyWorkspacePatch(current: WorkspaceState, patch: WorkspacePat
       Object.assign(next, { [key]: value })
       changed = true
     }
+  }
+
+  // The text the interviewer reads is derived from the scene, so it can never disagree with it.
+  if (next.whiteboardElements !== current.whiteboardElements) {
+    const text = renderTopology(parseExcalidraw(next.whiteboardElements))
+    next.whiteboardTopologyText = text === '' ? null : text
   }
 
   if (patch.notes) {

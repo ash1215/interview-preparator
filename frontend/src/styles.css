@@ -1266,3 +1266,57 @@ textarea {
   white-space: pre-wrap;
   font-size: 0.85rem;
 }
+
+/* ── System design workspace: whiteboard and notes ───────────────────────── */
+
+.hld-ide {
+  min-height: 0;
+}
+
+.hld-ide__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.hld-ide__hint {
+  margin: 0;
+  padding: 0.3rem 0.75rem;
+  font-size: 0.85rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.hld-ide__board {
+  flex: 1;
+  min-height: 200px;
+  position: relative;
+}
+
+.hld-ide__board[hidden] {
+  display: none;
+}
+
+.hld-ide__notes {
+  flex: 1;
+  min-height: 120px;
+  margin: 0;
+  padding: 0.75rem;
+  border: 0;
+  border-radius: 0;
+  resize: none;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.replay-board {
+  margin: 0.75rem 0;
+}
+
+.replay-board img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  background: #fff;
+}

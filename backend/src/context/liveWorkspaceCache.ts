@@ -15,6 +15,8 @@ export interface LiveWorkspaceCacheDeps {
 
 export class LiveWorkspaceCache {
   private readonly states = new Map<string, WorkspaceState>()
+  /** The latest whiteboard picture of each interview and the scene version it shows. */
+  private readonly images = new Map<string, { relpath: string; sceneVersion: number | null }>()
 
   constructor(private readonly deps: LiveWorkspaceCacheDeps) {}
 
@@ -28,6 +30,12 @@ export class LiveWorkspaceCache {
         ? snapshotToState(latest, (id) => repos.executions.getById(id))
         : this.deps.initialState(interviewId)
       this.states.set(interviewId, state)
+      if (latest?.whiteboardImageRelpath) {
+        this.images.set(interviewId, {
+          relpath: latest.whiteboardImageRelpath,
+          sceneVersion: latest.whiteboardSceneVersion,
+        })
+      }
     }
     return state
   }
@@ -46,6 +54,26 @@ export class LiveWorkspaceCache {
     const next = { ...current, latestExecution: execution, revision: current.revision + 1 }
     this.states.set(interviewId, next)
     return next
+  }
+
+  /**
+   * Records that `relpath` is a picture of the whiteboard as it is now. The revision moves on, so
+   * the next snapshot (a new row) is the one that carries the picture.
+   */
+  setWhiteboardImage(interviewId: string, relpath: string): void {
+    const current = this.get(interviewId)
+    const known = this.images.get(interviewId)
+    if (known?.relpath === relpath && known.sceneVersion === current.whiteboardSceneVersion) return
+    this.images.set(interviewId, { relpath, sceneVersion: current.whiteboardSceneVersion })
+    this.states.set(interviewId, { ...current, revision: current.revision + 1 })
+  }
+
+  /** The picture of the current scene, or `null` when there is none or the board has changed since. */
+  currentWhiteboardImage(interviewId: string): string | null {
+    const state = this.get(interviewId)
+    const image = this.images.get(interviewId)
+    if (!image || !state.whiteboardElements || state.whiteboardElements.length === 0) return null
+    return image.sceneVersion === state.whiteboardSceneVersion ? image.relpath : null
   }
 
   /**
@@ -70,7 +98,7 @@ export class LiveWorkspaceCache {
       whiteboardElements: state.whiteboardElements,
       whiteboardSceneVersion: state.whiteboardSceneVersion,
       whiteboardTopologyText: state.whiteboardTopologyText,
-      whiteboardImageRelpath: null,
+      whiteboardImageRelpath: this.currentWhiteboardImage(interviewId),
       notes: state.notes,
       latestExecutionId: executionId,
     })
@@ -79,5 +107,6 @@ export class LiveWorkspaceCache {
   /** Drops the in-memory state, for example when the interview is deleted. */
   forget(interviewId: string): void {
     this.states.delete(interviewId)
+    this.images.delete(interviewId)
   }
 }

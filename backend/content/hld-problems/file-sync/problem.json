@@ -1,0 +1,8 @@
+{
+  "id": "hld-file-sync",
+  "slug": "file-sync",
+  "title": "Design a cloud file storage and sync service",
+  "difficulty": "hard",
+  "category": "storage_infra",
+  "topics": ["partitioning", "consistency_consensus", "fault_tolerance_dr"]
+}

@@ -1,0 +1,8 @@
+{
+  "id": "hld-ride-location",
+  "slug": "ride-location",
+  "title": "Design live location tracking for a ride-hailing app",
+  "difficulty": "hard",
+  "category": "write_heavy_streaming",
+  "topics": ["partitioning", "consistency_consensus", "fault_tolerance_dr"]
+}

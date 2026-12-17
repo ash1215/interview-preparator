@@ -140,7 +140,7 @@ Legend: `[x]` done · `[ ]` todo · **Deps** = must be finished first · **Gate*
 - [x] `P4.1` `rounds/types.ts` (`RoundBlueprint<TConfig>`, `PhaseDefinition`) and `rounds/registry.ts`
   - Note: `BoundRound` is a blueprint with its config already applied (the coordinator never sees `TConfig`). `getEvaluationRubric` is left out of the interface until Phase 7, where it is used. `ROUND_DEFINITIONS` from Phase 1 is replaced by the blueprints. HLD has no mid-round twist: its config has no flag for it.
 - [x] `P4.2` `context/liveWorkspaceCache.ts`: `applyPatch` (revisioned merge), snapshot persistence, `FlushBarrier` with 250 ms timeout fallback (`DESIGN §7.1`)
-  - Note: `LiveWorkspaceCache` and `FlushBarrier` are two classes (`context/liveWorkspaceCache.ts`, `context/flushBarrier.ts`), with the timer behind a `Scheduler` so tests fire the 250 ms timeout by hand. A snapshot is stored once per revision, when a turn commits. `clientRevision` is not used for ordering: the socket is ordered, so patches apply in arrival order. The whiteboard PNG is accepted by the barrier but not stored yet (P9.5).
+  - Note: `LiveWorkspaceCache` and `FlushBarrier` are two classes (`context/liveWorkspaceCache.ts`, `context/flushBarrier.ts`), with the timer behind a `Scheduler` so tests fire the 250 ms timeout by hand. A snapshot is stored once per revision, when a turn commits. `clientRevision` is not used for ordering: the socket is ordered, so patches apply in arrival order. The whiteboard PNG is accepted by the barrier and stored since P9.5.
 - [x] `P4.3` `context/diffEngine.ts`: line numbering, unified diff between revisions, "unchanged since turn N" compaction rule
   - Note: Myers O(ND) with an edit cap (600) and 3 lines of context. Past the cap it returns `null` and the whole file is sent. Applying each generated diff to the old text gives the new text (tested over random edits). Unchanged files of 120+ lines collapse to a marker with `since_turn`; smaller ones are sent in full.
 - [x] `P4.4` `context/promptAssembler.ts`: `<interview_turn>` XML envelope (phase, elapsed/remaining, workspace delta, execution result, utterance) with escaping of candidate content so it cannot close tags
@@ -314,16 +314,28 @@ Legend: `[x]` done · `[ ]` todo · **Deps** = must be finished first · **Gate*
 ## Phase 9 — HLD round & multimodal whiteboard
 **Deps:** Phase 7 (can run parallel to Phase 8). **Goal:** whiteboard + notes feed the AI on every turn as topology text and an image.
 
-- [ ] `P9.1` Embed `@excalidraw/excalidraw` (lazy-loaded), load the custom system-design `.excalidrawlib`, imperative API ref, scene-version tracking
-- [ ] `P9.2` Design notes tabs (requirements, estimation, API, data model) with debounced sync
-- [ ] `P9.3` `context/excalidrawParser.ts`: filter deleted, labels by `containerId` then geometric containment, frame grouping, edges by binding then 28 px endpoint proximity, arrowheads for direction, free notes (`DESIGN §7.2`)
-- [ ] `P9.4` `diffTopologies()` producing human-readable change bullets
-- [ ] `P9.5` Rasterisation on commit only when `sceneVersion` changed (max width 1280, WebP); `workspace.request_flush` / `flush_ack` plumbing, 250 ms server timeout fallback
-- [ ] `P9.6` Attachments: Claude gets base64 image block; Cursor gets atomic write to `.context/whiteboard-latest.png` + pointer in the prompt
-- [ ] `P9.7` `hldBlueprint.ts`: config (`targetLevel`, `domainCategory`, `boeEstimationDepth`, `deepDiveAreas`, led/guided, duration), phases, level-calibrated prompts
-- [ ] `P9.8` Seed 8–10 HLD prompts with interviewer guides (expected components, bottlenecks, follow-ups)
-- [ ] `P9.9` Replay support for whiteboard snapshots in the report
-- [ ] `P9.10` Parser tests with fixture scenes (bound, unbound, proximate arrows, nested frames, deleted elements, multi-turn diffs)
+- [x] `P9.1` Embed `@excalidraw/excalidraw` (lazy-loaded), load the custom system-design `.excalidrawlib`, imperative API ref, scene-version tracking
+  - Note: **Deviation:** the system-design library is built at runtime in `whiteboard/systemDesignLibrary.ts` (`convertToExcalidrawElements`), not loaded from a static `.excalidrawlib` file. Each board mounts into its own host element, so StrictMode's double mount cannot clear another board. Fonts are served from `/excalidraw-assets/` (dev middleware and a build copy in `vite.config.ts`). Root `package.json` pins React 19 with `overrides`, because Excalidraw's dependency tree had installed React 18.
+- [x] `P9.2` Design notes tabs (requirements, estimation, API, data model) with debounced sync
+  - Note: tabs are in `components/HldBoardPanel.tsx`. Notes go through the same `EditorSync` as the code (600 ms debounce, flushed before a send).
+- [x] `P9.3` `context/excalidrawParser.ts`: filter deleted, labels by `containerId` then geometric containment, frame grouping, edges by binding then 28 px endpoint proximity, arrowheads for direction, free notes (`DESIGN §7.2`)
+  - Note: colour is not part of the topology text. A dashed or dotted rectangle that holds a shape, or a solid one holding two or more, is a group, not a node. Caps: 200 nodes, 400 edges, 40 notes. Tests in `test/context/excalidrawParser.test.ts`.
+- [x] `P9.4` `diffTopologies()` producing human-readable change bullets
+  - Note: at most 40 bullets, then "… and N more changes".
+- [x] `P9.5` Rasterisation on commit only when `sceneVersion` changed (max width 1280, WebP); `workspace.request_flush` / `flush_ack` plumbing, 250 ms server timeout fallback
+  - Note: **Deviation:** PNG, not WebP. The server checks the PNG signature and IHDR, and Cursor reads the file directly. Limits: 7.5 MB and 4096 px per side (`context/whiteboardImages.ts`). The picture is stored as `.context/whiteboard-v<sceneVersion>.png`. Text changes reach the server on the `chat.send` patch, so a send needs no extra round trip. The 250 ms fallback is unchanged.
+- [x] `P9.6` Attachments: Claude gets base64 image block; Cursor gets atomic write to `.context/whiteboard-latest.png` + pointer in the prompt
+  - Note: **Deviation:** the Cursor pointer tells the model to open the file. A first live check showed that "attached to this message" was not enough: Cursor answered from the topology and never opened the picture. Live check after the change: Cursor described the colour and placement correctly (`DESIGN §10.4`). The picture is attached only when the board changed since the last turn.
+- [x] `P9.7` `hldBlueprint.ts`: config (`targetLevel`, `domainCategory`, `boeEstimationDepth`, `deepDiveAreas`, led/guided, duration), phases, level-calibrated prompts
+  - Note: no mid-round twist (HLD has no twist flag). The level and estimation depth are in the system prompt through `rounds/hldBlueprint.ts`.
+- [x] `P9.8` Seed 8–10 HLD prompts with interviewer guides (expected components, bottlenecks, follow-ups)
+  - Note: 11 problems in `backend/content/hld-problems/<slug>/` (`problem.json`, `prompt.md`, `guide.md`), ids `hld-<slug>`. Picked by category and level-suited difficulty.
+- [x] `P9.9` Replay support for whiteboard snapshots in the report
+  - Note: the report's replay shows the picture, the topology text and the notes for a snapshot, and falls back to text when the picture is missing. Browser check done on a completed HLD interview (see the Phase 9 summary).
+- [x] `P9.10` Parser tests with fixture scenes (bound, unbound, proximate arrows, nested frames, deleted elements, multi-turn diffs)
+  - Note: `test/context/excalidrawParser.test.ts` covers the cases listed. Frontend tests use a `FakeBoard` (`src/test/fakeBoard.ts`), so jsdom never loads Excalidraw.
+
+**Gate status (Phase 9):** passed on both providers. Claude named the drawn components and connections, noticed edits between turns, and sent a picture only when the board changed. Cursor now reads the picture as well (see `P9.6`).
 
 **Gate:** draw a diagram while chatting; the AI correctly names components and connections you drew, notices edits between turns, and the image is only sent when the board changed.
 

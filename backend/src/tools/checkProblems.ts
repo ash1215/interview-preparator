@@ -13,6 +13,7 @@ import { starterFor } from '../execution/harness/starters'
 import { PistonRunner } from '../execution/pistonRunner'
 import { runLldSolution } from '../execution/lld/run'
 import { lldFacadeFile, hasLldStress, type LldTestLanguage } from '@ip/shared'
+import { loadHldProblemBank } from '../rounds/hldProblemBank'
 import { loadLldProblemBank, type LoadedLldProblem } from '../rounds/lldProblemBank'
 import { loadProblemBank } from '../rounds/problemBank'
 
@@ -175,8 +176,15 @@ async function main(): Promise<number> {
   const lldSelected = lldBank.problems.filter((p) => only.length === 0 || only.includes(p.row.slug))
   for (const problem of lldSelected) failures += await checkLld(runner, problem, withStarters)
 
+  const hldBank = loadHldProblemBank(config.hldProblemsDir)
+  failures += hldBank.issues.length
+  for (const issue of hldBank.issues) console.error(`FAIL  ${issue}`)
+  const hldSelected = hldBank.problems.filter((p) => only.length === 0 || only.includes(p.slug))
+  for (const problem of hldSelected)
+    console.log(`ok    ${problem.slug}: system design prompt loads`)
+
   console.log(
-    `\n${selected.length + lldSelected.length} problem(s) checked, ${failures === 0 ? 'no failures' : `${failures} failure(s)`}`,
+    `\n${selected.length + lldSelected.length + hldSelected.length} problem(s) checked, ${failures === 0 ? 'no failures' : `${failures} failure(s)`}`,
   )
   return failures === 0 ? 0 : 1
 }

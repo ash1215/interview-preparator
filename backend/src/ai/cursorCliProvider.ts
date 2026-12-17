@@ -75,6 +75,7 @@ export function renderInterviewerRule(systemPrompt: string): string {
 
 export class CursorCliProvider implements InterviewerAiProvider {
   readonly id = 'cursor-cli'
+  readonly whiteboardDelivery = 'file' as const
   private readonly activeTurns = new Map<string, SpawnedChild>()
   /** Every session root this process has used. `closeAll` stops their daemons. */
   private readonly sessionRoots = new Set<string>()

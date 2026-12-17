@@ -293,6 +293,7 @@ export function makeSnapshot(
     id,
     revision,
     createdAt: 1_700_000_000_000 + revision,
+    whiteboardImage: false,
     state: {
       ...emptyWorkspaceState(),
       revision,
