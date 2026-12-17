@@ -1,0 +1,108 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import net from 'node:net'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import type { AddressInfo } from 'node:net'
+import { createBackend, type Backend } from '../../src/backend'
+import { createCapabilityService, type CapabilityService } from '../../src/capabilities'
+import { loadConfig, type Config } from '../../config/default'
+import { openDatabase, type DatabaseHandle } from '../../src/db/client'
+import { createRepositories, type Repositories } from '../../src/db/repositories'
+import { createLogger } from '../../src/logger'
+import { createInterviewFs, type InterviewFs } from '../../src/storage/interviewFs'
+
+export interface TestBackend {
+  config: Config
+  backend: Backend
+  database: DatabaseHandle
+  repos: Repositories
+  interviewFs: InterviewFs
+  dataDir: string
+  /** e.g. `http://127.0.0.1:52011` */
+  url: string
+  port: number
+  /** The allowed frontend origin, for the WebSocket Origin header. */
+  frontendOrigin: string
+  close(): Promise<void>
+}
+
+/** Reserves `count` distinct free TCP ports. */
+async function freePorts(count: number): Promise<number[]> {
+  const servers = Array.from({ length: count }, () => net.createServer())
+  await Promise.all(
+    servers.map((s) => new Promise<void>((resolve) => s.listen(0, '127.0.0.1', resolve))),
+  )
+  const ports = servers.map((s) => (s.address() as AddressInfo).port)
+  await Promise.all(servers.map((s) => new Promise<void>((resolve) => s.close(() => resolve()))))
+  return ports
+}
+
+/** Capabilities that never touch the machine: no binaries, no network. */
+export function offlineCapabilities(config: Config): CapabilityService {
+  return createCapabilityService({
+    config,
+    resolve: async () => null,
+    run: async () => ({ exitCode: 1, stdout: '', stderr: '', timedOut: false }),
+    fetch: (async () => {
+      throw new Error('offline')
+    }) as typeof fetch,
+  })
+}
+
+export async function startTestBackend(
+  options: { heartbeatMs?: number; capabilities?: (config: Config) => CapabilityService } = {},
+): Promise<TestBackend> {
+  const dataDir = mkdtempSync(path.join(tmpdir(), 'ip-api-'))
+  const ports = await freePorts(5)
+  const [backendPort, frontendPort, pistonPort, sttPort, ttsPort] = ports as [
+    number,
+    number,
+    number,
+    number,
+    number,
+  ]
+  const config = loadConfig({
+    env: {
+      IP_DATA_DIR: dataDir,
+      IP_BIND_HOST: '127.0.0.1',
+      IP_BACKEND_PORT: String(backendPort),
+      IP_FRONTEND_PORT: String(frontendPort),
+      IP_PISTON_PORT: String(pistonPort),
+      IP_STT_PORT: String(sttPort),
+      IP_TTS_PORT: String(ttsPort),
+      LOG_LEVEL: 'silent',
+    },
+    envFile: false,
+  })
+  const database = openDatabase({ dataDir })
+  const backend = createBackend({
+    config,
+    database,
+    log: createLogger('silent'),
+    heartbeatMs: options.heartbeatMs,
+    capabilities: options.capabilities?.(config) ?? offlineCapabilities(config),
+  })
+  await new Promise<void>((resolve) => backend.server.listen(backendPort, '127.0.0.1', resolve))
+
+  return {
+    config,
+    backend,
+    database,
+    repos: createRepositories({ db: database.db }),
+    interviewFs: createInterviewFs(dataDir),
+    dataDir,
+    port: backendPort,
+    url: `http://127.0.0.1:${backendPort}`,
+    frontendOrigin: config.frontendOrigin,
+    async close() {
+      await backend.close()
+      database.close()
+      rmSync(dataDir, { recursive: true, force: true })
+    },
+  }
+}
+
+export const DSA_INPUT = {
+  roundType: 'dsa',
+  config: { language: 'python', difficulty: 'easy' },
+} as const

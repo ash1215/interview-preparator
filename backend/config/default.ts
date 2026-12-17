@@ -70,7 +70,7 @@ export interface Config {
   ttsUrl: string
   backendOrigin: string
   frontendOrigin: string
-  /** Origins allowed for the WebSocket handshake (CSWSH guard, DESIGN §11). */
+  /** Origins allowed for REST and the WebSocket handshake (CSWSH guard, DESIGN §11). */
   allowedOrigins: string[]
   dataDir: string
   claudeBin: string
@@ -148,7 +148,13 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
     ttsUrl: env.IP_TTS_URL ?? origin(env.IP_TTS_PORT),
     backendOrigin: origin(env.IP_BACKEND_PORT),
     frontendOrigin,
-    allowedOrigins: [...new Set([frontendOrigin, `http://localhost:${env.IP_FRONTEND_PORT}`])],
+    allowedOrigins: [
+      ...new Set([
+        frontendOrigin,
+        `http://localhost:${env.IP_FRONTEND_PORT}`,
+        origin(env.IP_BACKEND_PORT),
+      ]),
+    ],
     dataDir: path.resolve(expandHome(env.IP_DATA_DIR ?? '~/.interview-preparator')),
     claudeBin: env.IP_CLAUDE_BIN,
     cursorAgentBin: env.IP_CURSOR_AGENT_BIN,

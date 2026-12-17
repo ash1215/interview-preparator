@@ -72,14 +72,22 @@ Legend: `[x]` done · `[ ]` todo · **Deps** = must be finished first · **Gate*
 ## Phase 2 — Backend skeleton: REST, WebSocket hub, capabilities
 **Deps:** Phase 1. **Goal:** a client can create an interview and hold a WebSocket to it; nothing AI yet.
 
-- [ ] `P2.1` Middleware: `zodValidator`, `errorHandler` (maps to `ErrorEnvelope`), `requestLogger` (pino, redacting)
-- [ ] `P2.2` `backend/src/ai/resolveExecutable.ts` — login-shell PATH resolver (`os.userInfo().shell -ic 'command -v …'`), honouring `IP_CLAUDE_BIN` / `IP_CURSOR_AGENT_BIN` (`DESIGN §6.2`)
-- [ ] `P2.3` `GET /api/v1/health/capabilities`: version/auth probe for `claude` and `cursor-agent`, sandbox reachability, STT/TTS availability, effective ports/URLs (no secrets)
-- [ ] `P2.4` Routes: `GET /rounds/blueprints`, `GET/POST /interviews`, `GET /interviews/:id`, `GET/PATCH /settings`
-- [ ] `P2.5` `wsHub.ts`: `ws` server on `/ws`, `interviewId` + `lastTurnIndex` params, **Origin check against `config.allowedOrigins`**, 30 s ping/pong heartbeat, separate handling of binary vs JSON frames, typed message dispatch
-- [ ] `P2.6` `session.state` on connect (interview, missed turns, active stream buffer, server revision)
-- [ ] `P2.7` Interview scratch directory creation (`interviews/<id>/{.context,workspace}`) with safe-path helpers; cleanup on delete
-- [ ] `P2.8` Tests: Origin rejection (403), heartbeat terminates dead sockets, malformed frame ignored, reconnect receives missed turns
+- [x] `P2.1` Middleware: `zodValidator`, `errorHandler` (maps to `ErrorEnvelope`), `requestLogger` (pino, redacting)
+  - Note: request ids (`X-Request-Id`) are returned in every error body. Bodies are never logged. Logger redacts credentials and base64 payloads by path (`logger.ts`). Malformed JSON → 400 `VALIDATION_ERROR`; body over 256 KB → 413. Unknown `/api` paths return the JSON envelope.
+- [x] `P2.2` `backend/src/ai/resolveExecutable.ts` — login-shell PATH resolver (`os.userInfo().shell -ic 'command -v …'`), honouring `IP_CLAUDE_BIN` / `IP_CURSOR_AGENT_BIN` (`DESIGN §6.2`)
+  - Note: a bare name is looked up through the login shell (`$SHELL -ic 'command -v "$1"'`, name passed as an argument), then `PATH`. Paths containing `/` are used directly (`~` expanded). Only successful lookups are cached, so a CLI installed while the server runs is found on the next probe.
+- [x] `P2.3` `GET /api/v1/health/capabilities`: version/auth probe for `claude` and `cursor-agent`, sandbox reachability, STT/TTS availability, effective ports/URLs (no secrets)
+  - Note: cached for 30 s with an in-flight de-duplication; `?refresh=true` bypasses the cache. Auth is read from `claude auth status --json` and `cursor-agent status --format json`; an unreadable answer is reported as `authenticated: null`, not as signed out. STT and TTS report `reachable: false` until their sidecars exist (Phases 10). Verified live: `claude` 2.1.119 and `cursor-agent` 2026.12.15 are found and signed in.
+- [x] `P2.4` Routes: `GET /rounds/blueprints`, `GET/POST /interviews`, `GET /interviews/:id`, `GET/PATCH /settings`
+  - Deviation: `GET /interviews/:id` returns `{ interview, turns }` only; the workspace state and evaluation join it in Phases 4 and 7. `PATCH /settings` stores only the default provider, model and voice. Binary paths stay in `.env`, and API keys are not accepted. `DELETE /interviews/:id` was added for the cleanup in P2.7. Interview creation rejects unknown providers and problems that belong to another round.
+- [x] `P2.5` `wsHub.ts`: `ws` server on `/ws`, `interviewId` + `lastTurnIndex` params, **Origin check against `config.allowedOrigins`**, 30 s ping/pong heartbeat, separate handling of binary vs JSON frames, typed message dispatch
+  - Note: the upgrade is refused with 403 unless both the Origin (exact match) and the Host are allowed. A missing Origin is refused too, because browsers always send one. The Host check is an addition to the design and blocks DNS rebinding. Heartbeat is 30 s. Audio frames and any message without a handler get an `UNSUPPORTED_MESSAGE` error until their phase lands.
+- [x] `P2.6` `session.state` on connect (interview, missed turns, active stream buffer, server revision)
+  - Note: `session.state` carries the DTO, the turns after `lastTurnIndex` (default `-1` = all), and the latest snapshot revision. `activeStreamBuffer` is left for Phase 4.
+- [x] `P2.7` Interview scratch directory creation (`interviews/<id>/{.context,workspace}`) with safe-path helpers; cleanup on delete
+  - Note: layout is `interviews/<id>/{.cursor/rules, .context, workspace}`, created with mode `0700`. The id must match a UUID pattern before any path is built, and workspace paths go through `WorkspacePathSchema` plus a containment check. The row is deleted only after the directory is removed, so a failed removal can be retried.
+- [x] `P2.8` Tests: Origin rejection (403), heartbeat terminates dead sockets, malformed frame ignored, reconnect receives missed turns
+  - Note: a malformed frame gets a `VALIDATION_ERROR` frame and the connection stays open. Heartbeat is tested with a client that ignores pings. The reconnect test checks that only later turns are returned.
 
 **Gate:** `wscat`/test client connects with a valid Origin and gets `session.state`; a foreign Origin is refused; capabilities endpoint reports the real `claude`/`cursor-agent` on this machine.
 

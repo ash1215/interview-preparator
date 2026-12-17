@@ -6,6 +6,7 @@ import {
   LldRoundConfigSchema,
   RoundTypeSchema,
   type RoundConfig,
+  type RoundType,
 } from './rounds'
 
 // ── Envelopes ────────────────────────────────────────────────────────────────
@@ -29,6 +30,7 @@ export const ERROR_CODES = [
   'STT_UNAVAILABLE',
   'TTS_UNAVAILABLE',
   'EVALUATION_FAILED',
+  'UNSUPPORTED_MESSAGE',
   'INTERNAL_ERROR',
 ] as const
 export const ErrorCodeSchema = z.enum(ERROR_CODES)
@@ -182,3 +184,71 @@ export interface ProblemDto {
   /** Keyed by language id; each entry is one file of the starter project. */
   starterFiles: Record<string, { path: string; language: string; content: string }[]>
 }
+
+// ── Capabilities & blueprints (PRD §8.2) ─────────────────────────────────────
+
+export interface ProviderCapability {
+  id: string
+  label: string
+  /** Binary resolved and `--version` succeeded. */
+  available: boolean
+  path: string | null
+  version: string | null
+  /** `null` when the auth probe itself could not be read. */
+  authenticated: boolean | null
+  /** Actionable next step for the user; `null` when everything is fine. */
+  hint: string | null
+}
+
+export interface ServiceCapability {
+  url: string
+  reachable: boolean
+}
+
+export interface RuntimeCapabilities {
+  checkedAt: number
+  providers: ProviderCapability[]
+  sandbox: ServiceCapability & { runtimeCount: number | null }
+  stt: ServiceCapability
+  tts: ServiceCapability
+  /** Effective, non-secret addresses, shown in Settings for diagnosis. */
+  endpoints: {
+    bindHost: string
+    backend: string
+    frontend: string
+    piston: string
+    stt: string
+    tts: string
+  }
+}
+
+export interface RoundBlueprintDto {
+  roundType: RoundType
+  label: string
+  initialPhase: string
+  defaults: Record<string, unknown>
+  /** JSON Schema of the round config, for schema-driven forms. */
+  configSchema: Record<string, unknown>
+}
+
+// ── Settings ─────────────────────────────────────────────────────────────────
+
+/** Stored settings. Unknown keys are stripped on read, so nothing else can leak out. */
+export const SettingsSchema = z
+  .object({
+    defaultAiProviderId: AiProviderIdSchema.optional(),
+    defaultAiModel: z.string().min(1).max(100).optional(),
+    defaultVoice: VoiceSessionConfigSchema.optional(),
+  })
+  .strip()
+export type Settings = z.infer<typeof SettingsSchema>
+
+/** `PATCH /api/v1/settings` body. `null` clears `defaultAiModel`. Unknown keys are rejected. */
+export const SettingsPatchSchema = z
+  .object({
+    defaultAiProviderId: AiProviderIdSchema.optional(),
+    defaultAiModel: z.string().min(1).max(100).nullable().optional(),
+    defaultVoice: VoiceSessionConfigSchema.optional(),
+  })
+  .strict()
+export type SettingsPatch = z.infer<typeof SettingsPatchSchema>

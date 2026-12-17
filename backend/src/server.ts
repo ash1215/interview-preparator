@@ -1,26 +1,11 @@
-import http from 'node:http'
-import express from 'express'
-import pino from 'pino'
-import { SERVICE_API_VERSION, type HealthResponse } from '@ip/shared'
+// Process entry point: load config, open the database, start the HTTP + WebSocket server.
 import { getConfig } from '../config/default'
+import { createBackend } from './backend'
 import { openDatabase, type DatabaseHandle } from './db/client'
+import { createLogger } from './logger'
 
 const config = getConfig()
-const log = pino({ level: config.logLevel, name: 'backend' })
-
-export function createApp(): express.Express {
-  const app = express()
-  app.disable('x-powered-by')
-  app.get('/api/v1/health', (_req, res) => {
-    const body: HealthResponse = {
-      status: 'ok',
-      service: 'backend',
-      apiVersion: SERVICE_API_VERSION,
-    }
-    res.json(body)
-  })
-  return app
-}
+const log = createLogger(config.logLevel)
 
 function openAppDatabase(): DatabaseHandle {
   try {
@@ -37,9 +22,9 @@ function openAppDatabase(): DatabaseHandle {
 }
 
 const database = openAppDatabase()
-const server = http.createServer(createApp())
+const backend = createBackend({ config, database, log })
 
-server.on('error', (err: NodeJS.ErrnoException) => {
+backend.server.on('error', (err: NodeJS.ErrnoException) => {
   if (err.code === 'EADDRINUSE') {
     // Name the variable so the user knows exactly what to change in .env.
     log.fatal(
@@ -52,7 +37,7 @@ server.on('error', (err: NodeJS.ErrnoException) => {
   process.exit(1)
 })
 
-server.listen(config.backendPort, config.bindHost, () => {
+backend.server.listen(config.backendPort, config.bindHost, () => {
   log.info({ url: config.backendOrigin }, 'backend listening')
 })
 
@@ -61,13 +46,19 @@ function shutdown(signal: NodeJS.Signals): void {
   if (shuttingDown) return
   shuttingDown = true
   log.info({ signal }, 'shutting down')
-  // Force exit if open connections keep the server from closing.
+  // Force exit if something keeps the process alive.
   const force = setTimeout(() => process.exit(1), 5000)
   force.unref()
-  server.close(() => {
-    database.close()
-    process.exit(0)
-  })
+  backend
+    .close()
+    .then(() => {
+      database.close()
+      process.exit(0)
+    })
+    .catch((err: unknown) => {
+      log.error({ err }, 'shutdown failed')
+      process.exit(1)
+    })
 }
 process.on('SIGINT', shutdown)
 process.on('SIGTERM', shutdown)
