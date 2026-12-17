@@ -93,6 +93,19 @@ describe('client message parsing', () => {
     }
   })
 
+  it('accepts chat.stop and chat.retry, which carry no payload', () => {
+    for (const type of ['chat.stop', 'chat.retry']) {
+      const result = parseClientMessage(JSON.stringify({ type }))
+      expect(result.ok && result.message.type).toBe(type)
+    }
+  })
+
+  it('rejects a pause_resume with an unknown action', () => {
+    expect(
+      parseClientMessage(JSON.stringify({ type: 'session.pause_resume', action: 'freeze' })).ok,
+    ).toBe(false)
+  })
+
   it('rejects non-JSON, unknown types, empty text and traversal paths', () => {
     expect(parseClientMessage('not json').ok).toBe(false)
     expect(parseClientMessage(JSON.stringify({ type: 'nope' })).ok).toBe(false)

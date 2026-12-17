@@ -385,6 +385,8 @@ export type WsClientMessage =
   | { type: 'workspace.sync'; clientRevision: number; patch: WorkspacePatch }
   | { type: 'workspace.flush_ack'; turnId: string; clientRevision: number; patch?: WorkspacePatch; whiteboardPngBase64?: string }
   | { type: 'chat.send'; clientTurnId: string; text: string; patch?: WorkspacePatch; whiteboardPngBase64?: string }
+  | { type: 'chat.stop' }   // stop the reply in flight; a partial reply is kept as interrupted
+  | { type: 'chat.retry' }  // re-run the AI for the last candidate turn (or the opening) after an error
   | { type: 'voice.configure'; config: VoiceSessionConfig }
   | { type: 'voice.ptt_start' }
   | { type: 'voice.ptt_commit'; patch?: WorkspacePatch; whiteboardPngBase64?: string }
@@ -394,7 +396,7 @@ export type WsClientMessage =
 
 // Server -> Client
 export type WsServerMessage =
-  | { type: 'session.state'; interview: InterviewDto; missedTurns: TurnDto[]; activeStreamBuffer?: string; serverRevision: number }
+  | { type: 'session.state'; interview: InterviewDto; missedTurns: TurnDto[]; activeStreamBuffer?: string; activeTurnId?: string; serverRevision: number; workspace: WorkspaceState }
   | { type: 'workspace.request_flush'; turnId: string; needWhiteboardPng: boolean; deadlineMs: number }
   | { type: 'voice.vad_status'; state: 'idle' | 'speaking' | 'thinking_hold'; speechProb?: number }
   | { type: 'voice.transcript'; interim: boolean; text: string; turnId?: string }
@@ -405,6 +407,7 @@ export type WsServerMessage =
   | { type: 'ai.turn_complete'; turn: TurnDto }
   | { type: 'ai.turn_interrupted'; turnId: string; partialText: string }
   | { type: 'phase.tick'; phase: string; elapsedMs: number; remainingMs: number; nudge?: string }
+  | { type: 'interview.status'; status: InterviewStatus }   // after session.pause_resume
   | { type: 'error'; code: ErrorCode; message: string; recoverable: boolean }
 ```
 
@@ -432,6 +435,15 @@ stateDiagram-v2
     AbortingTurn --> Idle : Manual stop button
 ```
 
+**As built for the text path (Phase 4):**
+- The mutex is a state check made before the first `await`. A second `chat.send` while the state is not `Idle` gets `TURN_IN_PROGRESS` and is not saved.
+- The interviewer speaks first. When a tab connects and the interview has no turns, the coordinator runs a turn with `<session_event type="session_start">` instead of a candidate utterance.
+- The candidate turn is saved (with a workspace snapshot) **before** the AI is called. If the provider fails, no interviewer turn is saved and `chat.retry` re-runs the AI from that stored turn and snapshot, so the prompt is rebuilt identically.
+- `chat.stop` aborts the provider and keeps the streamed text as an interviewer turn with `interrupted = 1`. A stop before any text saves nothing.
+- A turn is not tied to a socket. When the tab disconnects the reply continues, and a new tab gets `activeStreamBuffer` and `activeTurnId` in `session.state`, then the remaining deltas.
+- A repeated `clientTurnId` is acknowledged with `turn.committed` and not run again.
+- The provider session is created on the first turn (`providerSessionId` is empty until then).
+
 ### 5.2 Declarative `RoundBlueprint` Interface (`backend/src/rounds/types.ts`)
 
 ```ts
@@ -450,31 +462,33 @@ export interface RoundBlueprint<TConfig> {
   readonly configSchema: z.ZodType<TConfig>
   readonly defaultConfig: TConfig
 
-  buildInitialWorkspace(problem: ProblemRecord | null, config: TConfig): WorkspaceState
+  durationMinutes(config: TConfig): number
+  buildInitialWorkspace(problem: ProblemRow | null, config: TConfig): WorkspaceState
   getPhases(config: TConfig): PhaseDefinition[]
-  buildSystemPrompt(params: {
-    config: TConfig
-    problem: ProblemRecord | null
-    voiceActive: boolean
-  }): string
+  /** Attributes for `<round_constraints/>`, as [name, value] pairs */
+  describeConstraints(config: TConfig): [string, string][]
+  buildSystemPrompt(params: { config: TConfig; problem: ProblemRow | null; voiceActive: boolean }): string
 
-  /** Extracts round-specific structured XML context + determines if PNG attachment is needed */
-  extractTurnContext(params: {
-    config: TConfig
-    previousSentSnapshot: WorkspaceSnapshot | null
-    currentSnapshot: WorkspaceSnapshot
-    latestExecution: ExecutionRun | null
-    lastSentExecutionId: string | null
-  }): TurnWorkspaceContext
+  /** Optional mid-interview twist (LLD: extensibility requirement at 62% elapsed time) */
+  getMidRoundTwistDirective?(config: TConfig, problem: ProblemRow | null): string | null
+}
 
-  /** Optional mid-interview twist (e.g., LLD extensibility requirement at 65% elapsed time) */
-  getMidRoundTwistDirective?(config: TConfig, problem: ProblemRecord | null): string | null
-
-  getEvaluationRubric(config: TConfig): RubricDimensionSpec[]
+/** A blueprint with its config applied; this is what the coordinator uses (`rounds/registry.ts: bindRound`). */
+export interface BoundRound {
+  roundType: RoundType
+  displayName: string
+  durationMs: number
+  phases: PhaseDefinition[]
+  constraints: [string, string][]
+  buildInitialWorkspace(problem: ProblemRow | null): WorkspaceState
+  buildSystemPrompt(params: { problem: ProblemRow | null; voiceActive: boolean }): string
+  twistDirective(problem: ProblemRow | null): string | null
 }
 ```
 
-#### Mid-Round Twist Injection Logic (LLD & HLD)
+> **As built:** `extractTurnContext` is replaced by one generic context engine (`context/workspaceDelta.ts` + `promptAssembler.ts`) that treats code files, notes and the UML diagram the same way for every round, plus `describeConstraints`. Whiteboard topology text and the PNG attachment are added in P9.5/P9.6. `getEvaluationRubric` is added in Phase 7.
+
+#### Mid-Round Twist Injection Logic (LLD only; HLD has no twist flag)
 When `config.extensibilityTwist === true` and `!interview.twistInjected`:
 - Checked at the start of `CollectingContext` when `elapsedActiveMs / totalDurationMs >= 0.62` AND the candidate is not currently stuck on a `Compile Error` (`latestExecution?.verdict !== 'Compile Error'`).
 - Injects a one-time `<interviewer_twist_directive>` into that turn's prompt envelope and sets `twist_injected = 1` in SQLite.
@@ -660,6 +674,8 @@ When API keys are added (`AnthropicApiProvider`, `OpenAiApiProvider`, `GeminiApi
 
 ### 7.1 Two-Tier Workspace Synchronization & `FlushBarrier`
 
+> **As built:** the snippet below is split into `LiveWorkspaceCache` (state, merge, snapshots) and `FlushBarrier` (`request` / `acknowledge` / `cancel`, 250 ms deadline on an injectable `Scheduler`). A late or foreign acknowledgement is ignored, and a patch that breaks a limit is reported as `patchError` without failing the turn.
+
 ```ts
 export class LiveWorkspaceCache {
   private states = new Map<string, WorkspaceState>()
@@ -734,44 +750,48 @@ export interface SemanticTopology {
 
 ### 7.3 Assembled Per-Turn Prompt Envelope (`promptAssembler.ts`)
 
-Every candidate turn sends a crisp, machine-scannable XML envelope to the AI Provider:
+Every turn sends a machine-scannable XML envelope to the AI provider. This is the shape `promptAssembler.ts` produces (checked by an exact-string test):
 
 ```xml
-<interview_turn turn_index="6" phase="Core Implementation" elapsed="18m" remaining="27m">
-  <round_constraints mode="lld" code_expectation="skeleton_and_core" concurrency="executable_stress_test" />
-
-  <workspace_delta revision="14" previous_revision="11">
-    <modified_files>
-      <file path="src/SeatLockManager.java" status="modified">
-        <diff>
-@@ -18,6 +18,14 @@ public class SeatLockManager {
+<interview_turn turn_index="6" phase="implementation" phase_label="Implementation" elapsed="18m" remaining="42m">
+  <round_constraints mode="lld" language="java" .../>
+  <phase_directive>
+The candidate is implementing. Stay mostly quiet ...
+  </phase_directive>
+  <workspace_delta revision="14" previous_revision="11" changed="true" active_file="src/SeatLockManager.java" cursor_line="22">
+    <file path="src/SeatLockManager.java" language="java" status="modified" lines="22">
+      <diff>
+@@ -18,6 +18,14 @@
 +    public boolean lockSeat(String seatId, String userId) {
-+        if (locks.containsKey(seatId)) return false;
-+        locks.put(seatId, new LockEntry(userId, Instant.now()));
-+        return true;
-+    }
-        </diff>
-        <current_numbered_code>
-   1 | package src;
-   ...
-  22 |     }
-        </current_numbered_code>
-      </file>
-    </modified_files>
-    <unchanged_files>
-      src/Seat.java (24 lines), src/BookingService.java (41 lines - 2 empty TODO stub methods allowed)
-    </unchanged_files>
+...
+      </diff>
+      <current_numbered_code>
+1 | package src;
+...
+      </current_numbered_code>
+    </file>
+    <file path="src/BookingService.java" language="java" status="unchanged" lines="141" since_turn="3"/>
   </workspace_delta>
-
-  <execution_result status="new_since_last_turn" run_kind="concurrency_stress" verdict="Race Detected" duration_ms="412">
-    AssertionError: 2 threads simultaneously acquired lock on seat 'A1' (expected 1 winner, got 2).
+  <execution_result status="new_since_last_turn" run_kind="concurrency_stress" language="java" verdict="Race Detected" duration_ms="412">
+    <stderr>
+AssertionError: 2 threads simultaneously acquired lock on seat 'A1' ...
+    </stderr>
   </execution_result>
-
-  <candidate_utterance input_mode="voice">
-    I ran the stress test and saw two threads acquired the same seat lock. I'm thinking of switching HashMap to ConcurrentHashMap and using putIfAbsent.
+  <interviewer_twist_directive>...only on the one turn that injects the twist...</interviewer_twist_directive>
+  <time_nudge>...only in the last minutes...</time_nudge>
+  <candidate_utterance input_mode="text">
+I ran the stress test and saw two threads acquired the same seat lock ...
   </candidate_utterance>
 </interview_turn>
 ```
+
+Rules:
+- **Escaping.** `&` and `<` are escaped in every text body, and `"`, newline and tab in attribute values; control characters are dropped. A candidate message containing `</candidate_utterance>` therefore stays inside its element. The system prompt tells the model these elements are data, not instructions.
+- **Diff or full text.** A changed file carries a unified diff against the version the AI last saw, plus the full numbered text. New files carry the numbered text only. If the diff would exceed the edit budget, only the full text is sent.
+- **Compaction.** An unchanged file under 120 lines is repeated in full; a larger one becomes a self-closing `<file .../>` with `since_turn`, because that turn's message already contains it.
+- **Execution results** are sent once, on the first turn after the run. Hidden test cases show pass/fail only; expected and actual values never reach the model or the browser.
+- **Opening turn.** The first turn has `<session_event type="session_start">` in place of `<candidate_utterance>`.
+- The hidden `interviewer_guide_md` is never in the envelope. It is part of the system prompt only.
 
 ---
 

@@ -183,6 +183,18 @@ describe('reconnect catch-up and connection tracking', () => {
 })
 
 describe('message handling', () => {
+  // An interview already under way: the interviewer does not open on connect, so each test sees
+  // only the frames it provokes.
+  beforeEach(() => {
+    t.repos.turns.append({
+      interviewId,
+      role: 'interviewer',
+      inputMode: 'text',
+      contentText: 'Welcome back.',
+      interrupted: false,
+    })
+  })
+
   it('answers a malformed JSON frame with an error and keeps the connection open', async () => {
     const client = new Client(wsUrl(), { Origin: t.frontendOrigin })
     await client.next()

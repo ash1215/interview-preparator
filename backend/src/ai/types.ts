@@ -73,6 +73,8 @@ export interface InterviewerAiProvider {
    * so cleanup still works after a server restart, when the provider has no in-memory state.
    */
   disposeSession(interviewId: string, workspaceDir: string): Promise<void>
+  /** Ends everything this provider started, for every interview. Called on server shutdown. */
+  closeAll(): Promise<void>
 }
 
 /** Thrown by providers for failures that happen before a stream starts. */

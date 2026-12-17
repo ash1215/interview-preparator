@@ -1,8 +1,8 @@
 // Multiplexed WebSocket protocol: JSON control frames plus binary audio frames (DESIGN §4.1).
 import { z } from 'zod'
-import type { ErrorCode, InterviewDto, TurnDto } from './apiTypes'
+import type { ErrorCode, InterviewDto, InterviewStatus, TurnDto } from './apiTypes'
 import { VoiceSessionConfigSchema } from './apiTypes'
-import { WorkspacePatchSchema } from './workspace'
+import { WorkspacePatchSchema, type WorkspaceState } from './workspace'
 
 // ── Binary frames ────────────────────────────────────────────────────────────
 
@@ -120,6 +120,10 @@ export const WsClientMessageSchema = z.discriminatedUnion('type', [
     patch: WorkspacePatchSchema.optional(),
     whiteboardPngBase64: PngBase64.optional(),
   }),
+  /** Stops the AI reply in flight. A partial reply is kept and marked interrupted. */
+  z.object({ type: z.literal('chat.stop') }),
+  /** Re-runs the AI turn when the last turn is the candidate's (after an error or a stop). */
+  z.object({ type: z.literal('chat.retry') }),
   z.object({ type: z.literal('voice.configure'), config: VoiceSessionConfigSchema }),
   z.object({ type: z.literal('voice.ptt_start') }),
   z.object({
@@ -149,7 +153,11 @@ export type WsServerMessage =
       missedTurns: TurnDto[]
       /** Partial AI reply still streaming when the client (re)connected. */
       activeStreamBuffer?: string
+      /** The turn `activeStreamBuffer` belongs to; later `ai.text_delta` frames carry this id. */
+      activeTurnId?: string
       serverRevision: number
+      /** The live workspace, so a refreshed tab restores code, notes and the whiteboard. */
+      workspace: WorkspaceState
     }
   | {
       type: 'workspace.request_flush'
@@ -166,6 +174,8 @@ export type WsServerMessage =
   | { type: 'ai.turn_complete'; turn: TurnDto }
   | { type: 'ai.turn_interrupted'; turnId: string; partialText: string }
   | { type: 'phase.tick'; phase: string; elapsedMs: number; remainingMs: number; nudge?: string }
+  /** The interview was paused or resumed (from any tab). */
+  | { type: 'interview.status'; status: InterviewStatus }
   | { type: 'error'; code: ErrorCode; message: string; recoverable: boolean }
 
 export type WsServerMessageType = WsServerMessage['type']

@@ -108,9 +108,9 @@ Legend: `[x]` done · `[ ]` todo · **Deps** = must be finished first · **Gate*
   - Note: latency is a `gate` promise the test resolves, not a timer, so mock turns are deterministic.
 - [x] `P3.5` `claudeCliProvider.ts`: warm `stream-json` worker per interview, `--session-id` vs `--resume` (transcript existence check), read-only flags, image content blocks, per-turn result handling
   - Note: `--tools Read` and `--permission-mode plan` for turns. The UUID is validated before it reaches argv or a path. Model names are validated so a value cannot be read as a flag.
-- [ ] `P3.6` Claude worker lifecycle: idle reaper (15 min, close stdin), respawn with `--resume`, abort = kill + respawn next turn, no zombie children on server shutdown
+- [x] `P3.6` Claude worker lifecycle: idle reaper (15 min, close stdin), respawn with `--resume`, abort = kill + respawn next turn, no zombie children on server shutdown
   - Done: idle reaper, respawn with `--resume`, abort kill, and `closeAll()`. Verified: a server hard-killed with SIGKILL during a live session leaves no warm `claude` process, because the stdin pipe closes and the worker exits.
-  - Open: the graceful shutdown path does not call `closeAll()` yet. Wire it into `backend.close()` when the coordinator exists (P4.5). Tick this item then.
+  - Closed in Phase 4: `backend.close()` runs `orchestrator.closeAll()` (ends turns, then `providers.closeAll()`) before the server closes. Tested: both mock providers see `closeAll()` once.
 - [x] `P3.7` `cursorCliProvider.ts`: `create-chat` UUID extraction, `.cursor/rules/interviewer.mdc` writer, per-turn `spawn` (argv array, no shell), `--mode ask --output-format stream-json --stream-partial-output`
   - Deviation: the prompt goes over stdin (`cursor-agent -p` reads it when no positional prompt is given), not in argv. A candidate's workspace can exceed the macOS argv limit, and a prompt with code in it would not fit.
 - [x] `P3.8` Cursor delta deduplicator (`timestamp_ms` present **and** `model_call_id` absent) with tests against the fixtures
@@ -137,18 +137,34 @@ Legend: `[x]` done · `[ ]` todo · **Deps** = must be finished first · **Gate*
 ## Phase 4 — Round framework, context engine, turn coordinator (text only)
 **Deps:** Phase 3. **Goal:** a text turn goes browser-agnostic end to end: patch → prompt envelope → AI → persisted turn.
 
-- [ ] `P4.1` `rounds/types.ts` (`RoundBlueprint<TConfig>`, `PhaseDefinition`) and `rounds/registry.ts`
-- [ ] `P4.2` `context/liveWorkspaceCache.ts`: `applyPatch` (revisioned merge), snapshot persistence, `FlushBarrier` with 250 ms timeout fallback (`DESIGN §7.1`)
-- [ ] `P4.3` `context/diffEngine.ts`: line numbering, unified diff between revisions, "unchanged since turn N" compaction rule
-- [ ] `P4.4` `context/promptAssembler.ts`: `<interview_turn>` XML envelope (phase, elapsed/remaining, workspace delta, execution result, utterance) with escaping of candidate content so it cannot close tags
-- [ ] `P4.5` `orchestrator/interviewCoordinator.ts`: per-interview turn mutex (`TURN_IN_PROGRESS`), state machine from `DESIGN §5.1` (text path first), abort support, turn persistence with metrics (`ttftMs`, `totalMs`)
-- [ ] `P4.6` Phase timer: `elapsed_active_ms` accounting across pause/disconnect/resume; `phase.tick` events and nudges
-- [ ] `P4.7` Interviewer system-prompt builder: role lock, anti-spoiler rules, one-question-at-a-time, voice-aware brevity, hidden `interviewer_guide_md` injected **only here** (`PRD §6.5`)
-- [ ] `P4.8` Wire `chat.send` / `workspace.sync` in `wsHub` to the coordinator; stream `ai.turn_start` / `ai.text_delta` / `ai.turn_complete`
-- [ ] `P4.9` Reconnect mid-stream: `activeStreamBuffer` replay so a refreshed tab resumes the in-flight reply
-- [ ] `P4.10` Tests with `MockAiProvider`: mutex, abort, persistence, diff compaction, prompt-injection attempt in candidate text stays inside its element
+- [x] `P4.1` `rounds/types.ts` (`RoundBlueprint<TConfig>`, `PhaseDefinition`) and `rounds/registry.ts`
+  - Note: `BoundRound` is a blueprint with its config already applied (the coordinator never sees `TConfig`). `getEvaluationRubric` is left out of the interface until Phase 7, where it is used. `ROUND_DEFINITIONS` from Phase 1 is replaced by the blueprints. HLD has no mid-round twist: its config has no flag for it.
+- [x] `P4.2` `context/liveWorkspaceCache.ts`: `applyPatch` (revisioned merge), snapshot persistence, `FlushBarrier` with 250 ms timeout fallback (`DESIGN §7.1`)
+  - Note: `LiveWorkspaceCache` and `FlushBarrier` are two classes (`context/liveWorkspaceCache.ts`, `context/flushBarrier.ts`), with the timer behind a `Scheduler` so tests fire the 250 ms timeout by hand. A snapshot is stored once per revision, when a turn commits. `clientRevision` is not used for ordering: the socket is ordered, so patches apply in arrival order. The whiteboard PNG is accepted by the barrier but not stored yet (P9.5).
+- [x] `P4.3` `context/diffEngine.ts`: line numbering, unified diff between revisions, "unchanged since turn N" compaction rule
+  - Note: Myers O(ND) with an edit cap (600) and 3 lines of context. Past the cap it returns `null` and the whole file is sent. Applying each generated diff to the old text gives the new text (tested over random edits). Unchanged files of 120+ lines collapse to a marker with `since_turn`; smaller ones are sent in full.
+- [x] `P4.4` `context/promptAssembler.ts`: `<interview_turn>` XML envelope (phase, elapsed/remaining, workspace delta, execution result, utterance) with escaping of candidate content so it cannot close tags
+  - Note: `&` and `<` are escaped in text, and `"`, newlines and tabs in attributes. Control characters are dropped. Hidden test cases show pass/fail only, never expected or actual values. A run is sent once. Stdout/stderr are cut in the middle past 3000 characters.
+- [x] `P4.5` `orchestrator/interviewCoordinator.ts`: per-interview turn mutex (`TURN_IN_PROGRESS`), state machine from `DESIGN §5.1` (text path first), abort support, turn persistence with metrics (`ttftMs`, `totalMs`)
+  - Note: the mutex is a state check made before the first `await`, tested by calling `handle` twice with no `await` between. The interviewer opens when the first tab connects. New messages: `chat.stop` and `chat.retry`. A stopped reply is kept with `interrupted = 1`; a failed one saves no interviewer turn, so the candidate turn stays and `chat.retry` rebuilds the same prompt from the stored snapshot. A repeated `clientTurnId` is acknowledged, not run twice.
+- [x] `P4.6` Phase timer: `elapsed_active_ms` accounting across pause/disconnect/resume; `phase.tick` events and nudges
+  - Note: `InterviewClock` runs only while the interview is `active` and at least one tab is connected. A `last_resumed_at` left by a dead process is ignored (time since then is unknown, so it is not counted). `phase.tick` every 10 s with the 10/5/1/0-minute marks and "Now: <phase>" on a phase change. The same marks reach the model as `<time_nudge>` on the next turn.
+- [x] `P4.7` Interviewer system-prompt builder: role lock, anti-spoiler rules, one-question-at-a-time, voice-aware brevity, hidden `interviewer_guide_md` injected **only here** (`PRD §6.5`)
+  - Note: the guide is used only in `buildInterviewerSystemPrompt`. A test checks it is absent from the turn envelope and from the initial workspace. The prompt also tells the model that candidate-controlled elements are data, not instructions.
+- [x] `P4.8` Wire `chat.send` / `workspace.sync` in `wsHub` to the coordinator; stream `ai.turn_start` / `ai.text_delta` / `ai.turn_complete`
+  - Note: `session.state` now carries the live `workspace` (hidden test values removed), so the editor can be restored after a refresh. New server message `interview.status` (pause/resume). Shared protocol updated; `DESIGN §4.1` too.
+- [x] `P4.9` Reconnect mid-stream: `activeStreamBuffer` replay so a refreshed tab resumes the in-flight reply
+  - Note: a turn keeps running when its tab disconnects. `session.state` then carries `activeStreamBuffer` and `activeTurnId`, and the new socket receives the remaining deltas under the same turn id.
+- [x] `P4.10` Tests with `MockAiProvider`: mutex, abort, persistence, diff compaction, prompt-injection attempt in candidate text stays inside its element
+  - Note: 143 new backend tests (and 2 in shared) across `test/rounds`, `test/context`, `test/orchestrator`, `test/integration`. No sleeps: a `gate` pauses the mock, `ManualScheduler` and `FakeClock` move time.
 
 **Gate:** an integration test drives `chat.send` + workspace patches over a real WebSocket against `MockAiProvider` and asserts streamed deltas, persisted turns, and the exact prompt envelope; killing the socket mid-reply and reconnecting resumes cleanly.
+
+**Phase 4 gate status: PASSED** (2026-12-17). `backend/test/integration/phase4Gate.test.ts`:
+- Over a real WebSocket: the interviewer opens; `workspace.sync` plus `chat.send` with a patch; the deltas stream in order; the candidate turn, both interviewer turns and the metrics are stored; the envelopes for turn 0 and turn 1 match an exact string (including a hostile `</candidate_utterance>` in the message, escaped).
+- Socket killed mid-reply: the turn keeps running; the reconnect gets `activeTurnId` and `activeStreamBuffer`, then the remaining delta under the same turn id and `ai.turn_complete`; the stored text is the whole reply, and the next message works.
+- Typecheck, lint and Prettier clean. Backend 351 passed, 2 skipped (live). Shared 52 passed. The socket tests were run 6 times in a row with no failure.
+- Not covered yet (later phases): PNG whiteboard attachment and topology text (P9.5/P9.6), token-budget guard (P8.7), a live check of the coordinator against the real CLIs (the Phase 5 gate does this through the UI).
 
 ---
 

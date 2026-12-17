@@ -32,4 +32,9 @@ export class AiProviderRegistry {
   ids(): AiProviderId[] {
     return [...this.providers.keys()]
   }
+
+  /** Closes every provider. One failure does not stop the others. */
+  async closeAll(): Promise<void> {
+    await Promise.allSettled([...this.providers.values()].map((p) => p.closeAll()))
+  }
 }

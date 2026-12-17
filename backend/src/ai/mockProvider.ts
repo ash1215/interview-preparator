@@ -95,4 +95,10 @@ export class MockAiProvider implements InterviewerAiProvider {
   async disposeSession(interviewId: string, _workspaceDir: string): Promise<void> {
     this.disposed.push(interviewId)
   }
+
+  closeAllCalls = 0
+
+  async closeAll(): Promise<void> {
+    this.closeAllCalls += 1
+  }
 }

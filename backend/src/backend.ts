@@ -1,31 +1,55 @@
-// Wires the HTTP app, the WebSocket hub and the repositories together. Nothing here listens on
-// a port: the caller decides when to listen, which keeps tests on ephemeral ports.
+// Wires the HTTP app, the WebSocket hub, the orchestrator and the repositories together. Nothing
+// here listens on a port: the caller decides when to listen, which keeps tests on ephemeral ports.
 import http from 'node:http'
 import { createCapabilityService, type CapabilityService } from './capabilities'
 import { createApp } from './api/app'
 import type { Config } from '../config/default'
+import { createDefaultProviders } from './ai/defaultProviders'
+import type { AiProviderRegistry } from './ai/registry'
 import type { DatabaseHandle } from './db/client'
 import { createRepositories } from './db/repositories'
 import type { Logger } from './logger'
+import { createOrchestrator, type Orchestrator } from './orchestrator/orchestrator'
 import { createOriginPolicy } from './security/originPolicy'
 import { createInterviewFs } from './storage/interviewFs'
+import type { Scheduler } from './util/scheduler'
 import { createWsHub, type WsHub } from './websocket/wsHub'
+import type { WsClientMessage } from '@ip/shared'
 
 export interface BackendDeps {
   config: Config
   database: DatabaseHandle
   log: Logger
   capabilities?: CapabilityService
+  /** AI providers by id. Defaults to the real Claude and Cursor CLIs; tests pass mocks. */
+  providers?: AiProviderRegistry
   /** Override the heartbeat interval (tests). */
   heartbeatMs?: number
+  /** Clock and timer seams for the orchestrator (tests). */
+  now?: () => number
+  scheduler?: Scheduler
 }
 
 export interface Backend {
   server: http.Server
   hub: WsHub
-  /** Closes sockets and the WebSocket server. Does not close the database. */
+  orchestrator: Orchestrator
+  /**
+   * Ends every AI turn and provider process, closes sockets and the WebSocket server. Does not
+   * close the database.
+   */
   close(): Promise<void>
 }
+
+/** Client messages the orchestrator handles. The rest answer `UNSUPPORTED_MESSAGE` for now. */
+const ORCHESTRATED: readonly WsClientMessage['type'][] = [
+  'chat.send',
+  'chat.stop',
+  'chat.retry',
+  'workspace.sync',
+  'workspace.flush_ack',
+  'session.pause_resume',
+]
 
 export function createBackend(deps: BackendDeps): Backend {
   const { config, database, log } = deps
@@ -33,16 +57,49 @@ export function createBackend(deps: BackendDeps): Backend {
   const repos = createRepositories({ db: database.db })
   const interviewFs = createInterviewFs(config.dataDir)
   const capabilities = deps.capabilities ?? createCapabilityService({ config })
+  const providers = deps.providers ?? createDefaultProviders(config)
 
-  const app = createApp({ config, database, repos, interviewFs, capabilities, policy, log })
-  const server = http.createServer(app)
   const hub = createWsHub({ policy, repos, log, heartbeatMs: deps.heartbeatMs })
+  const orchestrator = createOrchestrator({
+    repos,
+    interviewFs,
+    providers,
+    broadcast: (interviewId, message) => hub.broadcast(interviewId, message),
+    disconnect: (interviewId) => hub.closeInterview(interviewId),
+    log,
+    now: deps.now,
+    scheduler: deps.scheduler,
+  })
+  hub.setSessionSource({
+    activeStream: (interviewId) => orchestrator.activeStream(interviewId),
+    workspace: (interviewId) => orchestrator.workspaceForClient(interviewId),
+  })
+  for (const type of ORCHESTRATED) hub.on(type, (ctx, message) => orchestrator.handle(ctx, message))
+  hub.onConnected((ctx, connections) => orchestrator.connected(ctx, connections))
+  hub.onDisconnected((interviewId, connections) =>
+    orchestrator.disconnected(interviewId, connections),
+  )
+
+  const app = createApp({
+    config,
+    database,
+    repos,
+    interviewFs,
+    capabilities,
+    policy,
+    orchestrator,
+    log,
+  })
+  const server = http.createServer(app)
   hub.attach(server)
 
   return {
     server,
     hub,
+    orchestrator,
     async close() {
+      // Turns and provider processes first, then the sockets that were watching them.
+      await orchestrator.closeAll()
       await hub.close()
       await new Promise<void>((resolve) => {
         server.close(() => resolve())

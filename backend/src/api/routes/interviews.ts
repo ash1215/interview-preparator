@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import { z } from 'zod'
 import {
@@ -9,7 +8,7 @@ import {
 } from '@ip/shared'
 import { isKnownProviderId } from '../../ai/providerIds'
 import { toInterviewDto, toTurnDto } from '../../db/mappers'
-import { getRoundDefinition } from '../../rounds/registry'
+import { initialPhaseId } from '../../rounds/registry'
 import { INTERVIEW_ID_PATTERN } from '../../storage/interviewFs'
 import { badRequest, notFound } from '../errors'
 import type { ApiDeps } from '../context'
@@ -20,7 +19,7 @@ const IdParams = z.object({
 })
 
 export function interviewRoutes(deps: ApiDeps): Router {
-  const { repos, interviewFs, log } = deps
+  const { repos, interviewFs, orchestrator, log } = deps
   const router = Router()
 
   router.post('/interviews', validate('body', CreateInterviewRequestSchema), (req, res) => {
@@ -43,7 +42,6 @@ export function interviewRoutes(deps: ApiDeps): Router {
       }
     }
 
-    const round = getRoundDefinition(body.roundType)
     const row = repos.interviews.create({
       roundType: body.roundType,
       status: 'active',
@@ -52,10 +50,11 @@ export function interviewRoutes(deps: ApiDeps): Router {
       config: body.config,
       aiProviderId: body.aiProviderId,
       aiModel: body.aiModel ?? null,
-      // Fresh UUID for the CLI session (`claude --session-id`). Pinned for the interview's life.
-      providerSessionId: randomUUID(),
+      // Empty until the first turn: the provider creates its session then (Cursor needs a real
+      // `create-chat`). The coordinator stores the id and pins it for the interview's life.
+      providerSessionId: '',
       voiceConfig: body.voice,
-      currentPhase: round.initialPhase,
+      currentPhase: initialPhaseId(body.roundType, body.config),
       twistInjected: false,
       elapsedActiveMs: 0,
     })
@@ -90,10 +89,12 @@ export function interviewRoutes(deps: ApiDeps): Router {
     res.json({ data: { interview: toInterviewDto(row), turns } })
   })
 
-  router.delete('/interviews/:id', validate('params', IdParams), (_req, res) => {
+  router.delete('/interviews/:id', validate('params', IdParams), async (_req, res) => {
     const { id } = validated<z.infer<typeof IdParams>>(res, 'params')
-    // Files first: if removal fails, the row still exists and the user can retry.
     if (!repos.interviews.getById(id)) throw notFound('Interview not found')
+    // Stop the AI turn, the warm process and (Cursor) the workspace daemon before the files go.
+    await orchestrator.dispose(id)
+    // Files before the row: if removal fails, the row still exists and the user can retry.
     interviewFs.remove(id)
     repos.interviews.delete(id)
     log.info({ interviewId: id }, 'interview deleted')

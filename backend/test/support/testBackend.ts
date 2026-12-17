@@ -3,6 +3,8 @@ import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
+import { MockAiProvider, type MockProviderOptions } from '../../src/ai/mockProvider'
+import { AiProviderRegistry } from '../../src/ai/registry'
 import { createBackend, type Backend } from '../../src/backend'
 import { createCapabilityService, type CapabilityService } from '../../src/capabilities'
 import { loadConfig, type Config } from '../../config/default'
@@ -10,8 +12,15 @@ import { openDatabase, type DatabaseHandle } from '../../src/db/client'
 import { createRepositories, type Repositories } from '../../src/db/repositories'
 import { createLogger } from '../../src/logger'
 import { createInterviewFs, type InterviewFs } from '../../src/storage/interviewFs'
+import type { Scheduler } from '../../src/util/scheduler'
+
+/** Every test backend answers with these mocks. A test never reaches a real `claude`/`cursor-agent`. */
+export const DEFAULT_MOCK_REPLY: MockProviderOptions['reply'] = () => ({ chunks: ['Hello.'] })
 
 export interface TestBackend {
+  /** The `claude-cli` and `cursor-cli` mocks, in that order of registration. */
+  claude: MockAiProvider
+  cursor: MockAiProvider
   config: Config
   backend: Backend
   database: DatabaseHandle
@@ -49,9 +58,16 @@ export function offlineCapabilities(config: Config): CapabilityService {
   })
 }
 
-export async function startTestBackend(
-  options: { heartbeatMs?: number; capabilities?: (config: Config) => CapabilityService } = {},
-): Promise<TestBackend> {
+export interface TestBackendOptions {
+  heartbeatMs?: number
+  capabilities?: (config: Config) => CapabilityService
+  /** Reply script for both mock providers. Defaults to a one-chunk greeting. */
+  reply?: MockProviderOptions['reply']
+  now?: () => number
+  scheduler?: Scheduler
+}
+
+export async function startTestBackend(options: TestBackendOptions = {}): Promise<TestBackend> {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'ip-api-'))
   const ports = await freePorts(5)
   const [backendPort, frontendPort, pistonPort, sttPort, ttsPort] = ports as [
@@ -75,16 +91,24 @@ export async function startTestBackend(
     envFile: false,
   })
   const database = openDatabase({ dataDir })
+  const reply = options.reply ?? DEFAULT_MOCK_REPLY
+  const claude = new MockAiProvider({ id: 'claude-cli', reply })
+  const cursor = new MockAiProvider({ id: 'cursor-cli', reply })
   const backend = createBackend({
     config,
     database,
     log: createLogger('silent'),
     heartbeatMs: options.heartbeatMs,
     capabilities: options.capabilities?.(config) ?? offlineCapabilities(config),
+    providers: new AiProviderRegistry().register(claude).register(cursor),
+    now: options.now,
+    scheduler: options.scheduler,
   })
   await new Promise<void>((resolve) => backend.server.listen(backendPort, '127.0.0.1', resolve))
 
   return {
+    claude,
+    cursor,
     config,
     backend,
     database,

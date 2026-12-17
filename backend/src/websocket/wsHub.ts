@@ -10,6 +10,7 @@ import {
   decodeBinaryFrame,
   parseClientMessage,
   type ErrorCode,
+  type WorkspaceState,
   type WsClientMessage,
   type WsServerMessage,
 } from '@ip/shared'
@@ -31,9 +32,17 @@ export interface ClientContext {
 
 export type ClientHandler = (ctx: ClientContext, message: WsClientMessage) => void | Promise<void>
 
+/** What `session.state` needs from the orchestrator, which is built after the hub. */
+export interface SessionSource {
+  /** The AI reply still streaming, if any. */
+  activeStream(interviewId: string): { turnId: string; text: string } | undefined
+  /** The live workspace, already safe to show the browser. */
+  workspace(interviewId: string): WorkspaceState
+}
+
 export interface WsHubOptions {
   policy: OriginPolicy
-  repos: Pick<Repositories, 'interviews' | 'turns' | 'snapshots'>
+  repos: Pick<Repositories, 'interviews' | 'turns'>
   log: Logger
   heartbeatMs?: number
 }
@@ -43,6 +52,16 @@ export interface WsHub {
   attach(server: HttpServer): void
   /** Registers the handler for one control message type. Unregistered types get an error frame. */
   on(type: WsClientMessage['type'], handler: ClientHandler): void
+  /** Supplies the live parts of `session.state`. Must be set before the first connection. */
+  setSessionSource(source: SessionSource): void
+  /** Runs after `session.state` was sent to a new tab. `connections` counts that tab. */
+  onConnected(handler: (ctx: ClientContext, connections: number) => void | Promise<void>): void
+  /** Runs after a tab closed. `connections` counts the tabs that remain. */
+  onDisconnected(handler: (interviewId: string, connections: number) => void): void
+  /** Sends to every tab connected to the interview. */
+  broadcast(interviewId: string, message: WsServerMessage): void
+  /** Closes every tab connected to the interview (for example after it was deleted). */
+  closeInterview(interviewId: string): void
   connectionCount(interviewId?: string): number
   close(): Promise<void>
 }
@@ -71,6 +90,15 @@ export function createWsHub(options: WsHubOptions): WsHub {
   const clients = new Map<WebSocket, ClientState>()
   const handlers = new Map<string, ClientHandler>()
   let heartbeat: NodeJS.Timeout | undefined
+  let sessionSource: SessionSource | undefined
+  let connectedHandler: Parameters<WsHub['onConnected']>[0] | undefined
+  let disconnectedHandler: Parameters<WsHub['onDisconnected']>[0] | undefined
+
+  function countFor(interviewId: string): number {
+    let n = 0
+    for (const state of clients.values()) if (state.interviewId === interviewId) n++
+    return n
+  }
 
   function sendTo(socket: WebSocket, message: WsServerMessage): void {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
@@ -93,13 +121,18 @@ export function createWsHub(options: WsHubOptions): WsHub {
       state.socket.close(1008, 'interview not found')
       return
     }
+    if (!sessionSource) throw new Error('WsHub: setSessionSource was not called')
+    const workspace = sessionSource.workspace(state.interviewId)
+    const stream = sessionSource.activeStream(state.interviewId)
     ctx.send({
       type: 'session.state',
       interview: toInterviewDto(interview),
       missedTurns: repos.turns
         .listByInterview(state.interviewId, { afterIndex: lastTurnIndex })
         .map(toTurnDto),
-      serverRevision: repos.snapshots.getLatest(state.interviewId)?.revision ?? 0,
+      ...(stream ? { activeStreamBuffer: stream.text, activeTurnId: stream.turnId } : {}),
+      serverRevision: workspace.revision,
+      workspace,
     })
   }
 
@@ -151,9 +184,17 @@ export function createWsHub(options: WsHubOptions): WsHub {
     socket.on('close', () => {
       clients.delete(socket)
       log.info({ interviewId, connections: clients.size }, 'ws closed')
+      disconnectedHandler?.(interviewId, countFor(interviewId))
     })
 
     sendSessionState(state, lastTurnIndex)
+    if (connectedHandler && socket.readyState === WebSocket.OPEN) {
+      const ctx = contextFor(state)
+      Promise.resolve(connectedHandler(ctx, countFor(interviewId))).catch((err: unknown) => {
+        log.error({ err, interviewId }, 'ws connect handler failed')
+        ctx.sendError('INTERNAL_ERROR', 'Something went wrong starting the session')
+      })
+    }
   }
 
   function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
@@ -216,11 +257,27 @@ export function createWsHub(options: WsHubOptions): WsHub {
     on(type, handler) {
       handlers.set(type, handler)
     },
+    setSessionSource(source) {
+      sessionSource = source
+    },
+    onConnected(handler) {
+      connectedHandler = handler
+    },
+    onDisconnected(handler) {
+      disconnectedHandler = handler
+    },
+    broadcast(interviewId, message) {
+      for (const state of clients.values()) {
+        if (state.interviewId === interviewId) sendTo(state.socket, message)
+      }
+    },
+    closeInterview(interviewId) {
+      for (const state of clients.values()) {
+        if (state.interviewId === interviewId) state.socket.close(1000, 'interview closed')
+      }
+    },
     connectionCount(interviewId) {
-      if (interviewId === undefined) return clients.size
-      let n = 0
-      for (const state of clients.values()) if (state.interviewId === interviewId) n++
-      return n
+      return interviewId === undefined ? clients.size : countFor(interviewId)
     },
     async close() {
       if (heartbeat) clearInterval(heartbeat)

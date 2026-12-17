@@ -19,6 +19,7 @@ import {
   toErrorEvent,
 } from './common'
 import { NdjsonLineReader } from './ndjsonStream'
+import { realScheduler, type Scheduler } from '../util/scheduler'
 import { resolveExecutable } from './resolveExecutable'
 import { hasExited, TERM_GRACE_MS, terminateProcessGroup } from './processGroup'
 import {
@@ -40,23 +41,7 @@ const STRUCTURED_TIMEOUT_MS = 180_000
 const READ_ONLY_DENY_LIST = 'Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task'
 const STDERR_TAIL_CHARS = 1_000
 
-/** Timer seam, so idle reaping can be triggered deterministically in tests. */
-export interface Scheduler {
-  set(fn: () => void, ms: number): unknown
-  clear(handle: unknown): void
-}
-
-export const realScheduler: Scheduler = {
-  set(fn, ms) {
-    const handle = setTimeout(fn, ms)
-    // An idle timer must never keep the server process alive on its own.
-    handle.unref()
-    return handle
-  },
-  clear(handle) {
-    clearTimeout(handle as NodeJS.Timeout)
-  },
-}
+export type { Scheduler }
 
 export interface ClaudeProviderOptions {
   /** `IP_CLAUDE_BIN`: a bare name or a path. */
