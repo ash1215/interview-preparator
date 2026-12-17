@@ -44,6 +44,8 @@ interface ProviderProbe {
   /** `true`/`false` when the output says so, `null` when it cannot be read. */
   parseAuth(stdout: string): boolean | null
   loginHint: string
+  /** The command that installs the CLI, shown when it is not found. */
+  installCommand: string
 }
 
 function parseJsonObject(text: string): Record<string, unknown> | null {
@@ -67,6 +69,7 @@ export const PROVIDER_PROBES: readonly ProviderProbe[] = [
       return json ? json.loggedIn === true : null
     },
     loginHint: 'Run `claude auth login` in a terminal, then refresh.',
+    installCommand: 'npm install -g @anthropic-ai/claude-code',
   },
   {
     id: 'cursor-cli',
@@ -79,6 +82,7 @@ export const PROVIDER_PROBES: readonly ProviderProbe[] = [
       return json ? json.isAuthenticated === true : null
     },
     loginHint: 'Run `cursor-agent login` in a terminal, then refresh.',
+    installCommand: 'curl https://cursor.com/install -fsS | bash',
   },
 ]
 
@@ -121,7 +125,7 @@ export function createCapabilityService(deps: CapabilityDeps): CapabilityService
         path: null,
         version: null,
         authenticated: null,
-        hint: `"${bin}" was not found in your login shell or PATH. Install it, or set ${probe.envVar} in .env.`,
+        hint: `"${bin}" was not found in your login shell or PATH. Install it with \`${probe.installCommand}\`, or set ${probe.envVar} in .env.`,
       }
     }
 

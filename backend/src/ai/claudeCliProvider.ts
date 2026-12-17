@@ -38,6 +38,14 @@ import {
 export const CLAUDE_IDLE_MS = 15 * 60 * 1000
 const STRUCTURED_TIMEOUT_MS = 180_000
 /** Tools that can change files, run commands or reach the network. Denied for one-shot calls. */
+/**
+ * Without this flag `claude` loads every MCP connector from the user's account (mail, drive, issue
+ * trackers...). Measured live: ~230k input tokens per session instead of ~2.5k, which made the
+ * first reply take over a minute, forced auto-compaction, and left connector tools reachable by
+ * the interviewer. The interviewer needs no MCP server, and none is passed with `--mcp-config`.
+ */
+const STRICT_MCP_ARGS = ['--strict-mcp-config'] as const
+
 const READ_ONLY_DENY_LIST = 'Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task'
 const STDERR_TAIL_CHARS = 1_000
 
@@ -268,6 +276,7 @@ export class ClaudeCliProvider implements InterviewerAiProvider {
       '--disallowed-tools',
       READ_ONLY_DENY_LIST,
       '--disable-slash-commands',
+      ...STRICT_MCP_ARGS,
       '--json-schema',
       JSON.stringify(params.jsonSchema),
       ...modelArgs(params.model),
@@ -340,6 +349,7 @@ export class ClaudeCliProvider implements InterviewerAiProvider {
       '--tools',
       'Read',
       '--disable-slash-commands',
+      ...STRICT_MCP_ARGS,
       '--system-prompt',
       params.systemPrompt,
       ...modelArgs(params.model),

@@ -232,7 +232,7 @@ describe('CursorCliProvider: abort', () => {
   })
 
   it('disposeSession kills a turn still in flight for that interview', async () => {
-    const { spawn, calls } = fakeSpawn((child) => {
+    const { spawn, calls, whenSpawned } = fakeSpawn((child) => {
       child.exitOnKill = 'SIGTERM'
       child.onStdin = () => {
         for (const line of fixtureLines('cursor-partial-abort.ndjson').slice(0, 5))
@@ -248,8 +248,8 @@ describe('CursorCliProvider: abort', () => {
       graceMs: 50,
     })
     const running = collect(provider.streamTurn(turnParams({ interviewId: 'live' })))
-    // The turn's child is started synchronously once resolved; dispose after it exists.
-    await waitUntil(() => calls.length === 1)
+    // The turn awaits real file writes before it spawns; dispose only once the child exists.
+    await whenSpawned()
     await provider.disposeSession('live', workspace)
     await running
     expect(calls[0]?.child.alive).toBe(false)
@@ -415,11 +415,3 @@ describe('CursorCliProvider: structured output', () => {
     expect(prompts[1]).toContain('previous answer was invalid')
   })
 })
-
-async function waitUntil(predicate: () => boolean): Promise<void> {
-  // Each pass yields to the event loop. No timers, so the wait ends as soon as the state changes.
-  for (let i = 0; i < 1_000 && !predicate(); i += 1) {
-    await new Promise((resolve) => setImmediate(resolve))
-  }
-  if (!predicate()) throw new Error('condition never became true')
-}

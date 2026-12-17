@@ -1,0 +1,194 @@
+// Connects one interview page to the backend: loads the interview over REST, opens the managed
+// socket, and routes every server message into the stores.
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { WsServerMessage } from '@ip/shared'
+import { ApiError, api as defaultApi, type Api } from '../services/api'
+import {
+  ManagedSocket,
+  interviewSocketUrl,
+  type ManagedSocketOptions,
+} from '../services/interviewSocket'
+import { lastTurnIndexOf, useChatStreamStore } from '../stores/chatStreamStore'
+import { useSessionStore } from '../stores/sessionStore'
+import { useWorkspaceStore } from '../stores/workspaceStore'
+import { resetInterviewStores } from '../stores'
+
+export type LoadState = 'loading' | 'ready' | 'not_found' | 'error'
+
+/** Everything that touches the outside world, so tests can replace it. */
+export interface SessionDeps {
+  api?: Pick<Api, 'getInterview'>
+  socket?: Pick<ManagedSocketOptions, 'createSocket' | 'timers' | 'random' | 'recovery'>
+  now?: () => number
+  newId?: () => string
+}
+
+export interface InterviewSessionControls {
+  load: LoadState
+  loadError: string | null
+  /** Returns `false` when the message was not sent (offline, not active, or a reply is in flight). */
+  sendMessage(text: string): boolean
+  stop(): void
+  retry(): void
+  pauseResume(action: 'pause' | 'resume'): void
+}
+
+export function useInterviewSession(
+  interviewId: string,
+  deps: SessionDeps = {},
+): InterviewSessionControls {
+  const [load, setLoad] = useState<LoadState>('loading')
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const socketRef = useRef<ManagedSocket | undefined>(undefined)
+  const depsRef = useRef(deps)
+  depsRef.current = deps
+
+  useEffect(() => {
+    const d = depsRef.current
+    const api = d.api ?? defaultApi
+    const now = d.now ?? Date.now
+    let cancelled = false
+    resetInterviewStores()
+    setLoad('loading')
+    setLoadError(null)
+
+    const chat = useChatStreamStore
+    const session = useSessionStore
+    const workspace = useWorkspaceStore
+
+    function sendPending(): void {
+      const pending = chat.getState().pending
+      if (pending) {
+        socketRef.current?.send({
+          type: 'chat.send',
+          clientTurnId: pending.clientTurnId,
+          text: pending.text,
+        })
+      }
+    }
+
+    function handle(message: WsServerMessage): void {
+      switch (message.type) {
+        case 'session.state':
+          chat.getState().applySessionState(message)
+          session.getState().setInterview(message.interview, now())
+          workspace.getState().setWorkspace(message.workspace)
+          // A message sent just before the connection dropped is sent again. The server ignores
+          // a `clientTurnId` it has already seen, so this cannot make a duplicate turn.
+          sendPending()
+          break
+        case 'turn.committed':
+          chat.getState().turnCommitted(message.candidateTurn)
+          break
+        case 'ai.turn_start':
+          chat.getState().aiTurnStart(message.turnId)
+          break
+        case 'ai.text_delta':
+          chat.getState().aiTextDelta(message.turnId, message.delta)
+          break
+        case 'ai.turn_complete':
+          chat.getState().aiTurnComplete(message.turn)
+          break
+        case 'ai.turn_interrupted':
+          chat.getState().aiTurnInterrupted(message.turnId, message.partialText, interviewId, now())
+          break
+        case 'phase.tick':
+          session.getState().applyTick(message, now())
+          break
+        case 'interview.status':
+          session.getState().setStatus(message.status, now())
+          break
+        case 'workspace.request_flush':
+          // No editor yet: nothing is unsaved, so acknowledge at once and the server moves on.
+          socketRef.current?.send({
+            type: 'workspace.flush_ack',
+            turnId: message.turnId,
+            clientRevision: 0,
+          })
+          break
+        case 'error': {
+          const { pending } = chat.getState()
+          if (pending) {
+            // The server never accepted this message. Give the text back to the user.
+            chat.getState().setPending(null)
+            chat.getState().setRejectedText(pending.text)
+          }
+          chat.getState().setError({
+            code: message.code,
+            message: message.message,
+            recoverable: message.recoverable,
+          })
+          break
+        }
+        default:
+          break // voice.* and ai.tts_sentence arrive in Phase 10
+      }
+    }
+
+    api
+      .getInterview(interviewId)
+      .then(({ interview, turns }) => {
+        if (cancelled) return
+        session.getState().setInterview(interview, now())
+        chat.getState().seedTurns(turns)
+        setLoad('ready')
+
+        const socket = new ManagedSocket({
+          ...d.socket,
+          url: () => interviewSocketUrl(interviewId, lastTurnIndexOf(chat.getState().turns)),
+          onMessage: handle,
+          onStatus: (status) => session.getState().setConnection(status, now()),
+        })
+        socketRef.current = socket
+        socket.connect()
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return
+        if (err instanceof ApiError && err.status === 404) {
+          setLoad('not_found')
+        } else {
+          setLoad('error')
+          setLoadError(err instanceof Error ? err.message : 'Could not load the interview')
+        }
+      })
+
+    return () => {
+      cancelled = true
+      socketRef.current?.close()
+      socketRef.current = undefined
+      resetInterviewStores()
+    }
+  }, [interviewId])
+
+  const sendMessage = useCallback((text: string): boolean => {
+    const trimmed = text.trim()
+    const chat = useChatStreamStore.getState()
+    const session = useSessionStore.getState()
+    if (trimmed === '' || chat.pending || chat.draft) return false
+    if (session.status !== 'active' || session.connection !== 'open') return false
+
+    const clientTurnId = (depsRef.current.newId ?? (() => crypto.randomUUID()))()
+    chat.setPending({ clientTurnId, text: trimmed })
+    chat.setRejectedText(null)
+    chat.setError(null)
+    const sent =
+      socketRef.current?.send({ type: 'chat.send', clientTurnId, text: trimmed }) ?? false
+    if (!sent) chat.setPending(null)
+    return sent
+  }, [])
+
+  const stop = useCallback(() => {
+    socketRef.current?.send({ type: 'chat.stop' })
+  }, [])
+
+  const retry = useCallback(() => {
+    useChatStreamStore.getState().setError(null)
+    socketRef.current?.send({ type: 'chat.retry' })
+  }, [])
+
+  const pauseResume = useCallback((action: 'pause' | 'resume') => {
+    socketRef.current?.send({ type: 'session.pause_resume', action })
+  }, [])
+
+  return { load, loadError, sendMessage, stop, retry, pauseResume }
+}

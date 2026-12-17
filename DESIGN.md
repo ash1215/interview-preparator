@@ -562,6 +562,7 @@ Both `claude` and `cursor-agent` emit NDJSON over `stdout`. Naive `chunk.toStrin
        '--permission-mode', 'plan',
        '--tools', 'Read',
        '--disable-slash-commands',
+       '--strict-mcp-config', // no account MCP connectors: ~230k -> ~2.5k tokens per session (measured in P5.9)
        '--system-prompt', systemPrompt,
        ...(model ? ['--model', model] : []),
      ]
@@ -592,7 +593,7 @@ Both `claude` and `cursor-agent` emit NDJSON over `stdout`. Naive `chunk.toStrin
    - When `params.signal` aborts mid-turn, `WarmClaudeWorker` kills the child process (`SIGTERM`), removes itself from `this.workers`, and yields—the next turn seamlessly spawns a fresh warm worker with `--resume <providerSessionId>`! This avoids half-drained NDJSON frames from the cancelled turn leaking into the next turn's pipe.
 5. **Structured Scorecard Evaluation** (implemented in P3.10):
    - Runs a one-shot headless call. The prompt goes over stdin:
-     `claude -p --output-format json (--resume | --session-id) <providerSessionId> --permission-mode plan --disallowed-tools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task" --disable-slash-commands --json-schema '<ScorecardJsonSchema>'`
+     `claude -p --output-format json (--resume | --session-id) <providerSessionId> --permission-mode plan --disallowed-tools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task" --disable-slash-commands --strict-mcp-config --json-schema '<ScorecardJsonSchema>'`
    - `--resume` is used only when a transcript exists. A fresh UUID with `--resume` fails with "No conversation found" (checked live).
    - Deviation from the first draft: `--tools ""` (and `--tools Read`) made the call hang until the timeout (checked live). Writes and network are denied by name instead, and plan mode still applies.
    - Parses `structured_output` and validates it through the caller's `parse` (for example `InterviewScorecardSchema.parse()`). A failure raises `AI_OUTPUT_INVALID`.
@@ -927,6 +928,15 @@ flowchart LR
     WS_S -->|workspace.sync| WS
     WS -->|workspace.request_flush| Excal
 ```
+
+### 10.1 As Built in Phase 5
+- **Routing:** a small pathname router (`router.ts`, `useSyncExternalStore`): `/` is the home page, `/interviews/:id` the workspace. No router dependency. `App` keys the interview page by id, so every interview starts with fresh state.
+- **Stores:** `chatStreamStore` (turns, one draft, one pending message, error, `rejectedText`), `sessionStore` (interview, connection, status, phase, clock, nudge), `workspaceStore`, `voiceStore`. All are module singletons reset by `resetInterviewStores()`. Components subscribe with selectors. Past turns are memoized bubbles, so a delta re-renders only the draft bubble.
+- **Session hook:** `useInterviewSession(id)` loads the interview over REST, seeds the stores, opens `ManagedSocket` with `lastTurnIndex`, and routes server messages into the stores. `session.state` merges missed turns and restores the draft from `activeTurnId` and `activeStreamBuffer`. A message sent while offline is kept as pending and re-sent with the same `clientTurnId` after reconnect.
+- **ManagedSocket:** every handler checks a generation number, so a replaced socket cannot write to the stores. Backoff is 500 ms to 10 s with equal jitter, reset only after the first received message. Reconnect starts at once on `online` and when the tab becomes visible. Close code 1008 stops retrying.
+- **Clock:** the countdown runs only while the interview is `active` and the socket is open, matching the backend's `InterviewClock`; the displayed time rounds up.
+- **Replies are plain text** until markdown rendering is added; this also keeps AI output from injecting HTML.
+- **Capability banner:** the backend's hint carries the install command for the missing CLI, and the banner shows it as is.
 
 ### Key Frontend Performance Decisions
 1. **Uncontrolled Refs for Heavy Editors:**

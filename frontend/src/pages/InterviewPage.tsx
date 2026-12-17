@@ -1,0 +1,75 @@
+import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
+import { InterviewChatPanel } from '../components/InterviewChatPanel'
+import { Link } from '../components/Link'
+import { WorkspacePlaceholder } from '../components/WorkspacePlaceholder'
+import { roundLabel } from '../lib/format'
+import { useInterviewSession, type SessionDeps } from '../hooks/useInterviewSession'
+import { useSessionStore } from '../stores/sessionStore'
+
+function TopBar() {
+  const interview = useSessionStore((s) => s.interview)
+  return (
+    <header className="topbar">
+      <Link to="/" className="topbar__back">
+        ← All interviews
+      </Link>
+      {interview && (
+        <span className="topbar__title">
+          {roundLabel(interview.roundType)}
+          <span className="muted">
+            {' '}
+            · {interview.aiProviderId}
+            {interview.aiModel ? ` · ${interview.aiModel}` : ''}
+          </span>
+        </span>
+      )}
+    </header>
+  )
+}
+
+export function InterviewPage({ interviewId, deps }: { interviewId: string; deps?: SessionDeps }) {
+  const session = useInterviewSession(interviewId, deps)
+
+  if (session.load === 'loading') {
+    return (
+      <main className="page">
+        <p className="muted">Loading interview…</p>
+      </main>
+    )
+  }
+  if (session.load === 'not_found') {
+    return (
+      <main className="page">
+        <p role="alert">That interview does not exist. It may have been deleted.</p>
+        <Link to="/">Back to all interviews</Link>
+      </main>
+    )
+  }
+  if (session.load === 'error') {
+    return (
+      <main className="page">
+        <p role="alert">Could not open the interview: {session.loadError}</p>
+        <Link to="/">Back to all interviews</Link>
+      </main>
+    )
+  }
+
+  return (
+    <div className="interview">
+      <TopBar />
+      <PanelGroup
+        direction="horizontal"
+        className="interview__panels"
+        autoSaveId="interview-layout"
+      >
+        <Panel defaultSize={55} minSize={25}>
+          <WorkspacePlaceholder />
+        </Panel>
+        <PanelResizeHandle className="resize-handle" />
+        <Panel defaultSize={45} minSize={25}>
+          <InterviewChatPanel controls={session} />
+        </Panel>
+      </PanelGroup>
+    </div>
+  )
+}

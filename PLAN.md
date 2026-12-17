@@ -171,17 +171,36 @@ Legend: `[x]` done · `[ ]` todo · **Deps** = must be finished first · **Gate*
 ## Phase 5 — Frontend shell & interview chat (text MVP)
 **Deps:** Phase 4. **Goal:** configure a round, open the workspace, chat with the interviewer (using the mock, then a real CLI).
 
-- [ ] `P5.1` `services/api.ts` typed REST client; React Query hooks
-- [ ] `P5.2` `services/interviewSocket.ts`: `ManagedSocket` with generation counter, exponential backoff, `visibilitychange`/`online` recovery, JSON + `ArrayBuffer` support, same-origin `/ws` URL
-- [ ] `P5.3` Zustand stores: `chatStreamStore`, `workspaceStore`, `voiceStore` (selector-scoped; no cross-store re-render coupling) (`DESIGN §10`)
-- [ ] `P5.4` Home / history page and capability banner (missing CLI shows the exact fix command)
-- [ ] `P5.5` Schema-driven `RoundConfigurator` generated from each blueprint's Zod schema; provider + model picker; voice mode selector (disabled until Phase 10)
-- [ ] `P5.6` Workspace layout with `react-resizable-panels`; `InterviewChatPanel` with streaming bubble, stop button, `PhaseBadge`, timer
-- [ ] `P5.7` `useInterviewSession`: connect, apply `session.state`, handle `error` frames (retry-last-turn action)
-- [ ] `P5.8` Component tests for streaming render, reconnect banner, error/retry
-- [ ] `P5.9` Manual pass against **real** `claude` and **real** `cursor-agent`: conversation continues across a backend restart (`--resume`)
+- [x] `P5.1` `services/api.ts` typed REST client; React Query hooks
+  - Note: `createApi({ fetch })` returns typed methods and throws `ApiError(code, message, status, details)`; network and bad-body failures get their own codes. Relative `/api/v1` URLs, so the Vite proxy (and later the same origin) is the only config. Hooks are in `services/queries.ts`. There is no `/problems` endpoint yet, so a curated-bank round has no stored problem until Phase 6.
+- [x] `P5.2` `services/interviewSocket.ts`: `ManagedSocket` with generation counter, exponential backoff, `visibilitychange`/`online` recovery, JSON + `ArrayBuffer` support, same-origin `/ws` URL
+  - Note: backoff is 500 ms doubling to 10 s with equal jitter. The attempt counter resets after the first message is received, not on open, so a server that accepts and then drops the socket is still backed off. Close code 1008 (unknown interview) means `refused`: no retry. The socket, timers, recovery events and random source are injectable, so tests use fakes and fire no real timers.
+- [x] `P5.3` Zustand stores: `chatStreamStore`, `workspaceStore`, `voiceStore` (selector-scoped; no cross-store re-render coupling) (`DESIGN §10`)
+  - Note: added `sessionStore` (interview, connection, status, phase, clock, nudge). The stores are module singletons, reset when an interview is opened or left. `workspaceStore` and `voiceStore` are small until Phases 6 and 10.
+- [x] `P5.4` Home / history page and capability banner (missing CLI shows the exact fix command)
+  - Note: to show the fix command, the backend capability hint now includes the install command (`npm install -g @anthropic-ai/claude-code`, `curl https://cursor.com/install -fsS | bash`). The banner has a "Check again" button (`?refresh=true`). Delete asks `window.confirm` first.
+- [x] `P5.5` Schema-driven `RoundConfigurator` generated from each blueprint's Zod schema; provider + model picker; voice mode selector (disabled until Phase 10)
+  - Note: built from the JSON Schema the backend serves per blueprint (enum, number-literal union, boolean, array of enum). Acronyms get labels from a small override map (DP, FAANG, C++). The model is free text with suggestions: there is no models endpoint. A provider that is not available is disabled with its reason. The "Problem statement" box is required when the source is "custom paste". The default provider from `/settings` is not used by the form yet.
+- [x] `P5.6` Workspace layout with `react-resizable-panels`; `InterviewChatPanel` with streaming bubble, stop button, `PhaseBadge`, timer
+  - Note: placeholder workspace (read-only round settings and the active file) on the left, chat on the right, sizes saved with `autoSaveId`. AI replies are shown as plain text (`pre-wrap`): markdown rendering is deferred, and plain text cannot inject HTML. The timer counts down from the configured duration and rounds up, so a new interview shows 45:00.
+- [x] `P5.7` `useInterviewSession`: connect, apply `session.state`, handle `error` frames (retry-last-turn action)
+  - Note: the interview is read over REST first (a 404 gives a "not found" page instead of a socket that is refused), then the socket opens at the last known turn index. A message sent while offline is kept as pending and re-sent with the same `clientTurnId` after reconnect, and the backend de-duplicates it. A refused message goes back into the input box. Retry is offered only for provider errors and only when the candidate spoke last. `workspace.request_flush` is acknowledged at once (no editor yet).
+- [x] `P5.8` Component tests for streaming render, reconnect banner, error/retry
+  - Note: 108 frontend tests in 7 files (api client, socket, both stores, schema helpers, `InterviewPage` with 29 tests, `HomePage` with 18). No real timers, sockets or network.
+- [x] `P5.9` Manual pass against **real** `claude` and **real** `cursor-agent`: conversation continues across a backend restart (`--resume`)
+  - Note: done in the browser; see the gate status below. It found a real problem in the Claude provider (all account MCP connectors were loaded); fixed with `--strict-mcp-config`.
 
 **Gate:** from the browser, start a (placeholder-workspace) interview, converse with the real Claude CLI and with Cursor Agent, refresh the tab mid-reply and keep the conversation.
+
+**Phase 5 gate status: PASSED** (2026-12-17), driven through the in-IDE browser against the real CLIs:
+- Claude Code CLI: the interviewer opened with a problem and answered follow-ups. The tab was reloaded while a reply was streaming (reloaded with "Those are reasonable assumptions" on screen): the full reply was there afterwards. The backend was killed and restarted: the banner showed "Connection lost", the socket came back by itself, the worker restarted with `--resume`, and the interviewer remembered what it had said earlier.
+- Cursor Agent CLI: same checks. Reloaded mid-reply with real streamed text, and after a backend restart it answered from earlier context ("return `[]`").
+- Stopping the backend left no `claude` or `cursor-agent` process behind.
+- Typecheck, lint and Prettier clean. Shared 52, backend 351 (2 skipped live), frontend 108 passed.
+- **Found by the live pass:** `claude` loads every MCP connector on the user's account unless told not to. One session carried about 230k input tokens instead of about 2.5k, so the first reply after a restart took over a minute, auto-compaction ran on a three-turn chat, and connector tools (mail, drive, issue tracker) were reachable by the interviewer, against the read-only rule. Both Claude argument lists now have `--strict-mcp-config` (no `--mcp-config` is passed). Measured: 85k to 3.5k tokens on turn 1, first reply about 12 s. `DESIGN §6.2` updated.
+- Also fixed: a test (`cursorCliProvider` abort) waited for the spawn with a fixed number of event-loop passes and failed under load; it now waits for an event from the fake spawner.
+- Not covered: markdown rendering of replies, the stop button against a real CLI (covered by component tests), and a problem bank (Phase 6).
+- Observation: Cursor Agent introduced itself with the account owner's first name. Harmless, but the persona prompt could set a neutral name later.
 
 ---
 

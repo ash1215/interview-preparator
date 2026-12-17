@@ -217,6 +217,7 @@ describe('ClaudeCliProvider: read-only flags and session selection', () => {
         '--tools',
         'Read',
         '--disable-slash-commands',
+        '--strict-mcp-config',
         '--system-prompt',
         params.systemPrompt,
       ]),
@@ -495,7 +496,13 @@ describe('ClaudeCliProvider: structured output', () => {
     expect(seen[0]?.input).toBe('Score it.')
     // No transcript for this fresh UUID, so the call starts the session instead of resuming it.
     expect(seen[0]?.args).toEqual(
-      expect.arrayContaining(['--session-id', sessionId, '--disallowed-tools', '--json-schema']),
+      expect.arrayContaining([
+        '--session-id',
+        sessionId,
+        '--disallowed-tools',
+        '--strict-mcp-config',
+        '--json-schema',
+      ]),
     )
     expect(seen[0]?.args).not.toContain('--resume')
     expect(seen[0]?.args).not.toContain('--tools')

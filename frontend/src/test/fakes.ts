@@ -1,0 +1,203 @@
+// Fakes for frontend tests: a scriptable WebSocket, manual timers, and data builders.
+import type {
+  InterviewDto,
+  TurnDto,
+  WorkspaceState,
+  WsClientMessage,
+  WsServerMessage,
+} from '@ip/shared'
+import { emptyWorkspaceState } from '@ip/shared'
+import type { RecoveryEvents, SocketLike, TimerApi } from '../services/interviewSocket'
+
+/** A WebSocket the test drives by hand. */
+export class FakeSocket implements SocketLike {
+  static readonly CONNECTING = 0
+  static readonly OPEN = 1
+  static readonly CLOSED = 3
+
+  readyState = FakeSocket.CONNECTING
+  binaryType = 'blob'
+  onopen: ((event: Event) => unknown) | null = null
+  onmessage: ((event: MessageEvent) => unknown) | null = null
+  onclose: ((event: CloseEvent) => unknown) | null = null
+  onerror: ((event: Event) => unknown) | null = null
+  readonly sent: string[] = []
+  closedByClient = false
+
+  constructor(readonly url: string) {}
+
+  send(data: string): void {
+    this.sent.push(data)
+  }
+
+  close(): void {
+    this.closedByClient = true
+    this.readyState = FakeSocket.CLOSED
+  }
+
+  /** Messages the client sent, parsed. */
+  get messages(): WsClientMessage[] {
+    return this.sent.map((s) => JSON.parse(s) as WsClientMessage)
+  }
+
+  // ── Test controls ──────────────────────────────────────────────────────────
+
+  open(): void {
+    this.readyState = FakeSocket.OPEN
+    this.onopen?.(new Event('open'))
+  }
+
+  receive(message: WsServerMessage): void {
+    this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(message) }))
+  }
+
+  receiveRaw(data: unknown): void {
+    this.onmessage?.(new MessageEvent('message', { data }))
+  }
+
+  /** The server or network ended the connection. */
+  drop(code = 1006): void {
+    this.readyState = FakeSocket.CLOSED
+    this.onclose?.(new CloseEvent('close', { code }))
+  }
+}
+
+/** Creates `FakeSocket`s and remembers them, newest last. */
+export class FakeSocketFactory {
+  readonly sockets: FakeSocket[] = []
+  readonly create = (url: string): FakeSocket => {
+    const socket = new FakeSocket(url)
+    this.sockets.push(socket)
+    return socket
+  }
+  get last(): FakeSocket {
+    const socket = this.sockets[this.sockets.length - 1]
+    if (!socket) throw new Error('no socket was created')
+    return socket
+  }
+}
+
+export class ManualTimers implements TimerApi {
+  private nextHandle = 1
+  private readonly timers = new Map<number, { fn: () => void; ms: number }>()
+
+  set(fn: () => void, ms: number): number {
+    const handle = this.nextHandle++
+    this.timers.set(handle, { fn, ms })
+    return handle
+  }
+
+  clear(handle: unknown): void {
+    this.timers.delete(handle as number)
+  }
+
+  get delays(): number[] {
+    return [...this.timers.values()].map((t) => t.ms)
+  }
+
+  get pending(): number {
+    return this.timers.size
+  }
+
+  fireNext(): boolean {
+    const first = this.timers.entries().next()
+    if (first.done) return false
+    const [handle, timer] = first.value
+    this.timers.delete(handle)
+    timer.fn()
+    return true
+  }
+}
+
+/** Recovery events the test fires by hand. */
+export class ManualRecovery implements RecoveryEvents {
+  private readonly handlers = new Set<() => void>()
+  subscribe(handler: () => void): () => void {
+    this.handlers.add(handler)
+    return () => this.handlers.delete(handler)
+  }
+  get subscribers(): number {
+    return this.handlers.size
+  }
+  fire(): void {
+    for (const handler of [...this.handlers]) handler()
+  }
+}
+
+// ── Data builders ────────────────────────────────────────────────────────────
+
+export function makeInterview(overrides: Partial<InterviewDto> = {}): InterviewDto {
+  return {
+    id: 'int-1',
+    roundType: 'dsa',
+    status: 'active',
+    problemId: null,
+    customPrompt: null,
+    config: {
+      difficulty: 'medium',
+      topics: ['surprise_me'],
+      language: 'python',
+      executionMode: 'runnable_with_tests',
+      problemSource: 'curated_bank',
+      questionStructure: 'single_with_followups',
+      interviewerStyle: 'faang_neutral',
+      hintPolicy: 'on_request_only',
+      durationMinutes: 45,
+    },
+    aiProviderId: 'claude-cli',
+    aiModel: null,
+    voice: {
+      enabled: false,
+      mode: 'ptt',
+      vadSilenceMs: 1350,
+      ttsEnabled: true,
+      voiceId: 'af_heart',
+      speed: 1,
+    },
+    currentPhase: 'clarify',
+    twistInjected: false,
+    elapsedActiveMs: 0,
+    createdAt: 1_700_000_000_000,
+    completedAt: null,
+    ...overrides,
+  }
+}
+
+export function makeTurn(turnIndex: number, overrides: Partial<TurnDto> = {}): TurnDto {
+  return {
+    id: `turn-${turnIndex}`,
+    interviewId: 'int-1',
+    turnIndex,
+    role: turnIndex % 2 === 0 ? 'interviewer' : 'candidate',
+    inputMode: 'text',
+    contentText: `message ${turnIndex}`,
+    snapshotId: null,
+    interrupted: false,
+    metrics: null,
+    createdAt: 1_700_000_000_000 + turnIndex,
+    ...overrides,
+  }
+}
+
+export function makeWorkspace(overrides: Partial<WorkspaceState> = {}): WorkspaceState {
+  return {
+    ...emptyWorkspaceState(),
+    files: { 'solution.py': { language: 'python', content: '# start\n' } },
+    activeFilePath: 'solution.py',
+    ...overrides,
+  }
+}
+
+type SessionState = Extract<WsServerMessage, { type: 'session.state' }>
+
+export function makeSessionState(overrides: Partial<SessionState> = {}): SessionState {
+  const workspace = overrides.workspace ?? makeWorkspace()
+  return {
+    type: 'session.state',
+    interview: makeInterview(),
+    missedTurns: [],
+    serverRevision: workspace.revision,
+    workspace,
+    ...overrides,
+  }
+}

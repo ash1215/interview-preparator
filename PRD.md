@@ -328,6 +328,7 @@ export interface InterviewerAiProvider {
     --permission-mode plan \   # Read-only safety! Cannot execute arbitrary bash or overwrite files
     --tools "Read" \           # Allows inspecting .context/whiteboard-latest.png if needed, zero Bash/Write
     --disable-slash-commands \
+    --strict-mcp-config \      # No account MCP connectors: ~230k -> ~2.5k tokens/session, and no connector tools reachable
     --system-prompt "<Interviewer Persona + Round Config + Phase Rubric>" \
     [--model <sonnet|opus|haiku>]
   ```

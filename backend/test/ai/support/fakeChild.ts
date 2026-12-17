@@ -109,14 +109,22 @@ export interface SpawnRecord {
 export function fakeSpawn(setup: (child: FakeChild, index: number) => void = () => undefined): {
   spawn: (command: string, args: readonly string[], options: { cwd: string }) => SpawnedChild
   calls: SpawnRecord[]
+  /** Resolves once `count` processes have been spawned. Event-driven, so it never times out early under load. */
+  whenSpawned: (count?: number) => Promise<void>
 } {
   const calls: SpawnRecord[] = []
+  const waiters: Array<{ count: number; resolve: () => void }> = []
   return {
     calls,
+    whenSpawned: (count = 1) =>
+      calls.length >= count
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => waiters.push({ count, resolve })),
     spawn: (command, args, options) => {
       const child = new FakeChild()
       setup(child, calls.length)
       calls.push({ command, args: [...args], cwd: options.cwd, child })
+      for (const waiter of waiters.filter((w) => calls.length >= w.count)) waiter.resolve()
       return child
     },
   }

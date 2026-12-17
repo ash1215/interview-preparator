@@ -101,6 +101,9 @@ describe('capabilities', () => {
     }).get()
     expect(caps.providers[0]).toMatchObject({ available: false, path: null, authenticated: null })
     expect(caps.providers[0]?.hint).toContain('IP_CLAUDE_BIN')
+    // The user is told the command that fixes it, per provider.
+    expect(caps.providers[0]?.hint).toContain('`npm install -g @anthropic-ai/claude-code`')
+    expect(caps.providers[1]?.hint).toContain('`curl https://cursor.com/install -fsS | bash`')
   })
 
   it('gives a login hint when the CLI is installed but signed out', async () => {
