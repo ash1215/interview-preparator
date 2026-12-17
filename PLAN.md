@@ -164,7 +164,7 @@ Legend: `[x]` done · `[ ]` todo · **Deps** = must be finished first · **Gate*
 - Over a real WebSocket: the interviewer opens; `workspace.sync` plus `chat.send` with a patch; the deltas stream in order; the candidate turn, both interviewer turns and the metrics are stored; the envelopes for turn 0 and turn 1 match an exact string (including a hostile `</candidate_utterance>` in the message, escaped).
 - Socket killed mid-reply: the turn keeps running; the reconnect gets `activeTurnId` and `activeStreamBuffer`, then the remaining delta under the same turn id and `ai.turn_complete`; the stored text is the whole reply, and the next message works.
 - Typecheck, lint and Prettier clean. Backend 351 passed, 2 skipped (live). Shared 52 passed. The socket tests were run 6 times in a row with no failure.
-- Not covered yet (later phases): PNG whiteboard attachment and topology text (P9.5/P9.6), token-budget guard (P8.7), a live check of the coordinator against the real CLIs (the Phase 5 gate does this through the UI).
+- Not covered yet (later phases): PNG whiteboard attachment and topology text (P9.5/P9.6), token-budget guard (done in P8.7), a live check of the coordinator against the real CLIs (the Phase 5 gate does this through the UI).
 
 ---
 
@@ -276,18 +276,38 @@ Legend: `[x]` done · `[ ]` todo · **Deps** = must be finished first · **Gate*
 ## Phase 8 — LLD round
 **Deps:** Phase 7. **Goal:** multi-file machine-coding rounds with the configurable code expectation and concurrency modes.
 
-- [ ] `P8.1` Multi-file workspace: file tree (add/rename/delete with path validation), tabbed Monaco models, per-file language
-- [ ] `P8.2` Multi-file `ExecutionRequest` through Piston; build step + unit-test step; entry-point conventions per language
-- [ ] `P8.3` `lldBlueprint.ts`: config schema (`codeExpectation`, `concurrencyMode`, `umlExpectation`, `extensibilityTwist`, `focusAreas`, language, duration), phases, prompts per expectation mode (`DESIGN §5.2`)
-- [ ] `P8.4` `codeExpectation` semantics: `full_runnable` (all tests), `skeleton_and_core` (core tests only, stubs tolerated), `interfaces_and_pseudocode` (execution disabled)
-- [ ] `P8.5` Concurrency stress harnesses (Java barrier + deadlock watchdog, Go `-race`, C++ TSan, Python threads) in `harnessBuilder`; `Race Detected` verdict
-- [ ] `P8.6` Mermaid UML tab (class + sequence) with live preview and persistence in snapshots
-- [ ] `P8.7` Multi-file context assembly: file tree with `[MODIFIED]/[UNCHANGED]`, full active file, signatures for the rest, token budget guard (`DESIGN §7.3`)
-- [ ] `P8.8` Mid-round twist injection (≥ ~62% elapsed, not while blocked on compile error, once per interview)
-- [ ] `P8.9` Seed 8–10 LLD problems with starters for skeleton and full modes, core/optional test partitions, one stress harness each for concurrency-capable ones
-- [ ] `P8.10` Tests: each expectation mode, thread-unsafe vs thread-safe reference solutions give `Race Detected` vs `Accepted`, twist fires exactly once
+- [x] `P8.1` Multi-file workspace: file tree (add/rename/delete with path validation), tabbed Monaco models, per-file language
+  - Note: `LldIdePanel` (a flat file list whose rows are `role="tab"`, one Monaco model per file, language from the extension; rename keeps the text and tells the server the old name was deleted; removal asks first and never removes the last file). **The tree is flat (no folders)** because Piston builds Java, Go and C++ from the root folder only. Names the runner uses (`IpLldRunner.*`, `__lld_runner__.py`, `ip_tests.txt`, `ip_stress.txt`) are refused. The editor of a design round has a fixed language (from the round settings), no language switcher.
+- [x] `P8.2` Multi-file `ExecutionRequest` through Piston; build step + unit-test step; entry-point conventions per language
+  - Note: **tests are a facade, not a unit-test framework.** A problem names one class and its methods; a reflection runner per language (`IpLldRunner.java`, `__lld_runner__.py`, `IpLldRunner.ts`) reads `ip_tests.txt`, calls the candidate's class and prints events behind the same random delimiter as the DSA harness. Expected values stay in the backend. Java's entry is the runner (first file); the build step is Piston's own `javac`/`tsc`. Tests and stress: Java, Python, TypeScript (stress: Java, Python). **Go, C++ and Rust LLD rounds can run the candidate's own program but have no tests** (`Run tests` is disabled for them with an explanation).
+- [x] `P8.3` `lldBlueprint.ts`: config schema (`codeExpectation`, `concurrencyMode`, `umlExpectation`, `extensibilityTwist`, `focusAreas`, language, duration), phases, prompts per expectation mode (`DESIGN §5.2`)
+  - Note: the schema and phases existed since Phase 3. This phase sharpened the prompts (what each mode's test run covers, "read the scenario and the reason in the stress result and discuss that actual output", use the private notes' twist when there is one), and the system prompt now explains `<file_tree>`, `view="signatures"` and the `Race Detected` verdict.
+- [x] `P8.4` `codeExpectation` semantics: `full_runnable` (all tests), `skeleton_and_core` (core tests only, stubs tolerated), `interfaces_and_pseudocode` (execution disabled)
+  - Note: `ExecutionService.executeLld`. `interfaces_and_pseudocode` answers 409 `EXECUTION_DISABLED` for every run kind; the UI shows no run buttons or console. `skeleton_and_core` runs the `core` tier only, `full_runnable` runs `core` + `extended`. There is no hidden tier (a design problem's tests are all visible), so `hidden_tests` is a 400. Starters are the same in every mode.
+- [x] `P8.5` Concurrency stress harnesses (Java barrier + deadlock watchdog, Go `-race`, C++ TSan, Python threads) in `harnessBuilder`; `Race Detected` verdict
+  - Note: **Java and Python only; Go `-race`, C++ TSan and Rust were not built** (they need a compiler flag path through Piston that was not spiked; the facade design makes adding them a runner each). A scenario is `threads` threads released through a barrier, `rounds` times on a fresh object, each running its `ops` `iterations` times; the rule is a count of results (`resultCount`) and/or final calls (`final`). Java reports real deadlock cycles through `ThreadMXBean`; a round that does not finish in 3 s is a deadlock in both languages. A single-thread smoke pass runs first, so a plain bug is a Runtime Error, not a race. A race found before a time-out beats the time-out.
+- [x] `P8.6` Mermaid UML tab (class + sequence) with live preview and persistence in snapshots
+  - Note: textarea with class and sequence templates; the preview is drawn 400 ms after typing stops with `mermaid` (strict security, loaded on first use, a separate chunk) and shown as an `<img>` data URL, so a diagram cannot run script. The text travels in the same `workspace.sync` patch as the files (`umlMermaid`; `null` clears it) and is part of every snapshot. The report's replay already showed `umlMermaid`; rendering it as a picture there is not done.
+- [x] `P8.7` Multi-file context assembly: file tree with `[MODIFIED]/[UNCHANGED]`, full active file, signatures for the rest, token budget guard (`DESIGN §7.3`)
+  - Note: `context/fileViews.ts`. A `<file_tree>` appears with more than one file; changed files are sent in full, unchanged files the AI has seen shrink to a signature outline (a regex outline that works for the supported languages) or a marker; over 48,000 characters the unchanged files shrink first, then changed files that are not open drop to their diff; the open file is always sent in full (truncated in the middle only if it alone is over budget). Characters, not tokens.
+- [x] `P8.8` Mid-round twist injection (≥ ~62% elapsed, not while blocked on compile error, once per interview)
+  - Note: built in Phase 4 and shared by all rounds; this phase added the missing test (held back while the last run is a Compile Error, asked once after it clears).
+- [x] `P8.9` Seed 8–10 LLD problems with starters for skeleton and full modes, core/optional test partitions, one stress harness each for concurrency-capable ones
+  - Note: 8 problems in `backend/content/lld-problems/` (`IP_LLD_PROBLEMS_DIR`), separate from the DSA bank: ticket-booking, rate-limiter, lru-cache, bank-transfer, ttl-store, vending-machine, meeting-rooms, parking-lot. Each has a spec with core and extended tests, a reference in Java, Python and TypeScript, `prompt.md` and a private `guide.md` (hidden requirements, twist, hint ladder). The five with stress scenarios also have thread-unsafe Java and Python variants. `npm run problems:check -w @ip/backend` (and `-- --starters`) checks everything against the real sandbox: references pass, unsafe variants are caught, starters compile.
+- [x] `P8.10` Tests: each expectation mode, thread-unsafe vs thread-safe reference solutions give `Race Detected` vs `Accepted`, twist fires exactly once
+  - Note: the verdict logic, harness builder, service paths (each mode, gating, languages), problem bank loader and picker, `lldSpec` validation, file views and the UI are tested against fakes. `backend/test/execution/lldConformance.test.ts` runs every reference, starter and unsafe variant through the real sandbox when `IP_TEST_PISTON_URL` is set.
 
 **Gate:** LLD interview in each of the three code-expectation modes and with concurrency `none` / `conceptual` / `executable`; AI reasons about the actual race output.
+
+**Phase 8 gate status: PASSED** (2026-12-17), design rounds through the API with the real CLIs and the real Piston sandbox, plus the workspace in the browser:
+- `full_runnable` + executable stress, Claude, Parking Lot with the thread-unsafe Java: all 11 tests `Accepted`, the stress run `Race Detected` ("round 3: 26 of 32 calls returned "", but exactly 27 must"), and the interviewer then cited those numbers and the check-then-decrement interleaving.
+- `full_runnable` + executable stress, Cursor Agent, Bank Transfer with the deadlocking Python: 8 tests `Accepted`, both stress scenarios `Race Detected` ("the threads did not finish within 3000 ms"), and the interviewer read that as a lock-ordering deadlock and asked for a global lock order.
+- `skeleton_and_core` + `conceptual_discussion`, Claude, Ticket Booking in Python: `Run tests` ran the 6 core tests only (the 4 extended ones were not sent); a stress run answered 409.
+- `interfaces_and_pseudocode` + `none`, Claude, Vending Machine in TypeScript: every run kind answered 409 `EXECUTION_DISABLED`, and the interviewer said it could not see any run and went back to the design question.
+- Browser: the file list, new file / rename / remove, the UML tab (the class template drew a diagram; its text reached the server), `Run tests` on the starter showing "0 of 10 passed" with the failing step.
+- Found and fixed: a stress run that timed out after finding a race was reported as `TLE`; a found race now wins. A Java deadlock report could list many threads left over from earlier rounds; it now names at most four and counts the rest.
+- Tests: typecheck, lint and Prettier clean. Shared 74, backend 591 passed (134 live/skipped by default), frontend 240 passed. All 8 problems and their starters pass `problems:check`.
+- Not covered: Go `-race`, C++ TSan and Rust LLD tests (deviation above); the report's replay does not draw the UML; chat Markdown rendering (the opening shows `**bold**` as text) is still a follow-up.
 
 ---
 

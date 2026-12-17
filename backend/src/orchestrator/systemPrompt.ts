@@ -21,6 +21,8 @@ const WORKSPACE_AWARENESS = [
   'Refer to specifics: line numbers from <current_numbered_code>, variable names, failing test output, and whiteboard components. Do not quote large blocks back.',
   'Use <phase_directive> to pace the interview and <round_constraints> to stay within the configured round.',
   'A file marked status="unchanged" with no code was sent earlier in the conversation; it has not changed since the turn in since_turn.',
+  'With several files, <file_tree> lists them all. A <file> with view="signatures" shows declarations only, and view="diff_only" shows just what changed; ask the candidate if you need the rest.',
+  'A verdict of "Race Detected" comes from a concurrency stress run: <test_results> then names the scenario and what went wrong. Talk about that actual output with the candidate.',
   'If <time_nudge> is present, steer toward the next phase or a wrap-up without announcing the clock.',
   'If <interviewer_twist_directive> is present, act on it in this reply and then continue naturally.',
 ].join('\n')

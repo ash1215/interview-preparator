@@ -1,0 +1,573 @@
+{
+ "id": "lld-meeting-rooms",
+ "title": "Meeting Room Scheduler",
+ "difficulty": "medium",
+ "topics": [
+  "concurrency",
+  "design_patterns",
+  "in_memory_indexing"
+ ],
+ "slug": "meeting-rooms",
+ "spec": {
+  "kind": "lld",
+  "className": "RoomScheduler",
+  "constructorParams": [
+   {
+    "name": "rooms",
+    "type": "int"
+   }
+  ],
+  "methods": [
+   {
+    "name": "book",
+    "params": [
+     {
+      "name": "start",
+      "type": "int"
+     },
+     {
+      "name": "end",
+      "type": "int"
+     }
+    ],
+    "returns": "int",
+    "doc": "books the lowest-numbered room that is free for the half-open period [start, end) and returns a booking id (1, 2, 3, ... in the order of successful bookings); -1 when start is not before end or no room is free"
+   },
+   {
+    "name": "roomOf",
+    "params": [
+     {
+      "name": "bookingId",
+      "type": "int"
+     }
+    ],
+    "returns": "int",
+    "doc": "the room number (1..rooms) of a live booking, or -1"
+   },
+   {
+    "name": "cancel",
+    "params": [
+     {
+      "name": "bookingId",
+      "type": "int"
+     }
+    ],
+    "returns": "bool",
+    "doc": "true when a live booking was cancelled; its room is free for that period again"
+   },
+   {
+    "name": "bookingsIn",
+    "params": [
+     {
+      "name": "room",
+      "type": "int"
+     }
+    ],
+    "returns": "int[]",
+    "doc": "the live booking ids of that room ordered by start time"
+   }
+  ],
+  "tests": [
+   {
+    "name": "Books the first room",
+    "tier": "core",
+    "construct": [
+     2
+    ],
+    "steps": [
+     {
+      "call": "book",
+      "args": [
+       10,
+       20
+      ],
+      "expect": 1
+     },
+     {
+      "call": "roomOf",
+      "args": [
+       1
+      ],
+      "expect": 1
+     },
+     {
+      "call": "bookingsIn",
+      "args": [
+       1
+      ],
+      "expect": [
+       1
+      ]
+     }
+    ]
+   },
+   {
+    "name": "Overlapping bookings use the next room",
+    "tier": "core",
+    "construct": [
+     2
+    ],
+    "steps": [
+     {
+      "call": "book",
+      "args": [
+       10,
+       20
+      ],
+      "expect": 1
+     },
+     {
+      "call": "book",
+      "args": [
+       15,
+       25
+      ],
+      "expect": 2
+     },
+     {
+      "call": "roomOf",
+      "args": [
+       2
+      ],
+      "expect": 2
+     },
+     {
+      "call": "book",
+      "args": [
+       18,
+       30
+      ],
+      "expect": -1
+     }
+    ]
+   },
+   {
+    "name": "Back-to-back periods share a room",
+    "tier": "core",
+    "construct": [
+     1
+    ],
+    "steps": [
+     {
+      "call": "book",
+      "args": [
+       10,
+       20
+      ],
+      "expect": 1
+     },
+     {
+      "call": "book",
+      "args": [
+       20,
+       30
+      ],
+      "expect": 2
+     },
+     {
+      "call": "book",
+      "args": [
+       0,
+       10
+      ],
+      "expect": 3
+     },
+     {
+      "call": "bookingsIn",
+      "args": [
+       1
+      ],
+      "expect": [
+       3,
+       1,
+       2
+      ]
+     }
+    ]
+   },
+   {
+    "name": "An empty or reversed period is refused",
+    "tier": "core",
+    "construct": [
+     2
+    ],
+    "steps": [
+     {
+      "call": "book",
+      "args": [
+       10,
+       10
+      ],
+      "expect": -1
+     },
+     {
+      "call": "book",
+      "args": [
+       20,
+       10
+      ],
+      "expect": -1
+     },
+     {
+      "call": "book",
+      "args": [
+       10,
+       20
+      ],
+      "expect": 1
+     }
+    ]
+   },
+   {
+    "name": "Cancelling frees the room",
+    "tier": "core",
+    "construct": [
+     1
+    ],
+    "steps": [
+     {
+      "call": "book",
+      "args": [
+       10,
+       20
+      ],
+      "expect": 1
+     },
+     {
+      "call": "book",
+      "args": [
+       12,
+       14
+      ],
+      "expect": -1
+     },
+     {
+      "call": "cancel",
+      "args": [
+       1
+      ],
+      "expect": true
+     },
+     {
+      "call": "roomOf",
+      "args": [
+       1
+      ],
+      "expect": -1
+     },
+     {
+      "call": "book",
+      "args": [
+       12,
+       14
+      ],
+      "expect": 2
+     },
+     {
+      "call": "roomOf",
+      "args": [
+       2
+      ],
+      "expect": 1
+     }
+    ]
+   },
+   {
+    "name": "Cancelling twice or an unknown id fails",
+    "tier": "core",
+    "construct": [
+     1
+    ],
+    "steps": [
+     {
+      "call": "book",
+      "args": [
+       1,
+       2
+      ],
+      "expect": 1
+     },
+     {
+      "call": "cancel",
+      "args": [
+       1
+      ],
+      "expect": true
+     },
+     {
+      "call": "cancel",
+      "args": [
+       1
+      ],
+      "expect": false
+     },
+     {
+      "call": "cancel",
+      "args": [
+       99
+      ],
+      "expect": false
+     },
+     {
+      "call": "roomOf",
+      "args": [
+       99
+      ],
+      "expect": -1
+     }
+    ]
+   },
+   {
+    "name": "The lowest free room is chosen",
+    "tier": "extended",
+    "construct": [
+     3
+    ],
+    "steps": [
+     {
+      "call": "book",
+      "args": [
+       0,
+       10
+      ],
+      "expect": 1
+     },
+     {
+      "call": "book",
+      "args": [
+       0,
+       10
+      ],
+      "expect": 2
+     },
+     {
+      "call": "book",
+      "args": [
+       0,
+       10
+      ],
+      "expect": 3
+     },
+     {
+      "call": "cancel",
+      "args": [
+       2
+      ],
+      "expect": true
+     },
+     {
+      "call": "book",
+      "args": [
+       5,
+       6
+      ],
+      "expect": 4
+     },
+     {
+      "call": "roomOf",
+      "args": [
+       4
+      ],
+      "expect": 2
+     }
+    ]
+   },
+   {
+    "name": "A booking fits in the gap between two others",
+    "tier": "extended",
+    "construct": [
+     1
+    ],
+    "steps": [
+     {
+      "call": "book",
+      "args": [
+       0,
+       10
+      ],
+      "expect": 1
+     },
+     {
+      "call": "book",
+      "args": [
+       20,
+       30
+      ],
+      "expect": 2
+     },
+     {
+      "call": "book",
+      "args": [
+       10,
+       20
+      ],
+      "expect": 3
+     },
+     {
+      "call": "book",
+      "args": [
+       5,
+       25
+      ],
+      "expect": -1
+     },
+     {
+      "call": "bookingsIn",
+      "args": [
+       1
+      ],
+      "expect": [
+       1,
+       3,
+       2
+      ]
+     }
+    ]
+   },
+   {
+    "name": "Unknown rooms have no bookings",
+    "tier": "extended",
+    "construct": [
+     2
+    ],
+    "steps": [
+     {
+      "call": "book",
+      "args": [
+       1,
+       2
+      ],
+      "expect": 1
+     },
+     {
+      "call": "bookingsIn",
+      "args": [
+       2
+      ],
+      "expect": []
+     },
+     {
+      "call": "bookingsIn",
+      "args": [
+       3
+      ],
+      "expect": []
+     },
+     {
+      "call": "bookingsIn",
+      "args": [
+       0
+      ],
+      "expect": []
+     }
+    ]
+   },
+   {
+    "name": "Ids are only used by successful bookings",
+    "tier": "extended",
+    "construct": [
+     1
+    ],
+    "steps": [
+     {
+      "call": "book",
+      "args": [
+       1,
+       5
+      ],
+      "expect": 1
+     },
+     {
+      "call": "book",
+      "args": [
+       2,
+       4
+      ],
+      "expect": -1
+     },
+     {
+      "call": "book",
+      "args": [
+       5,
+       9
+      ],
+      "expect": 2
+     },
+     {
+      "call": "book",
+      "args": [
+       9,
+       9
+      ],
+      "expect": -1
+     },
+     {
+      "call": "book",
+      "args": [
+       9,
+       12
+      ],
+      "expect": 3
+     }
+    ]
+   }
+  ],
+  "stress": [
+   {
+    "name": "Everyone wants the same slot",
+    "construct": [
+     3
+    ],
+    "threads": 32,
+    "rounds": 250,
+    "ops": [
+     {
+      "call": "book",
+      "args": [
+       10,
+       20
+      ]
+     }
+    ],
+    "resultCount": {
+     "value": -1,
+     "times": 29
+    },
+    "final": []
+   },
+   {
+    "name": "Overlapping slots, one room",
+    "construct": [
+     1
+    ],
+    "threads": 32,
+    "rounds": 250,
+    "ops": [
+     {
+      "call": "book",
+      "args": [
+       0,
+       10
+      ]
+     },
+     {
+      "call": "book",
+      "args": [
+       5,
+       15
+      ]
+     }
+    ],
+    "resultCount": {
+     "value": -1,
+     "times": 31
+    }
+   }
+  ],
+  "languages": [
+   "java",
+   "python",
+   "typescript"
+  ]
+ }
+}

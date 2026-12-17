@@ -253,6 +253,21 @@ export interface ProblemDto {
    * can only be run with the candidate's own input. Never lists expected or hidden values.
    */
   tests: ProblemTestsInfo | null
+  /** What the LLD tests and stress runs cover; `null` for every other problem. */
+  lld: ProblemLldInfo | null
+}
+
+/** A low-level design problem's test surface. Test steps and expected values stay on the server. */
+export interface ProblemLldInfo {
+  className: string
+  methods: { name: string; params: { name: string; type: string }[]; returns: string }[]
+  /** Languages the facade tests cover. */
+  languages: string[]
+  /** Languages the stress scenarios cover (the ones with real threads). */
+  stressLanguages: string[]
+  testCount: number
+  coreTestCount: number
+  stressCount: number
 }
 
 export interface ProblemTestsInfo {

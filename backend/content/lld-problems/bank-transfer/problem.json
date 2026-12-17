@@ -1,0 +1,972 @@
+{
+ "id": "lld-bank-transfer",
+ "title": "Bank Transfer",
+ "difficulty": "hard",
+ "topics": [
+  "concurrency",
+  "error_handling",
+  "solid"
+ ],
+ "slug": "bank-transfer",
+ "spec": {
+  "kind": "lld",
+  "className": "Bank",
+  "constructorParams": [
+   {
+    "name": "accounts",
+    "type": "int"
+   },
+   {
+    "name": "opening",
+    "type": "int"
+   }
+  ],
+  "methods": [
+   {
+    "name": "transfer",
+    "params": [
+     {
+      "name": "source",
+      "type": "int"
+     },
+     {
+      "name": "target",
+      "type": "int"
+     },
+     {
+      "name": "amount",
+      "type": "int"
+     }
+    ],
+    "returns": "bool",
+    "doc": "moves the amount between two accounts (numbered 0..accounts-1); false, with nothing changed, for an unknown account, the same account twice, an amount of zero or less, or not enough money in the source"
+   },
+   {
+    "name": "balance",
+    "params": [
+     {
+      "name": "account",
+      "type": "int"
+     }
+    ],
+    "returns": "int",
+    "doc": "the money in the account, or -1 for an unknown account"
+   },
+   {
+    "name": "total",
+    "params": [],
+    "returns": "int",
+    "doc": "the money in all accounts together"
+   }
+  ],
+  "tests": [
+   {
+    "name": "Accounts start with the opening balance",
+    "tier": "core",
+    "construct": [
+     3,
+     100
+    ],
+    "steps": [
+     {
+      "call": "balance",
+      "args": [
+       0
+      ],
+      "expect": 100
+     },
+     {
+      "call": "balance",
+      "args": [
+       2
+      ],
+      "expect": 100
+     },
+     {
+      "call": "total",
+      "args": [],
+      "expect": 300
+     }
+    ]
+   },
+   {
+    "name": "A transfer moves money",
+    "tier": "core",
+    "construct": [
+     3,
+     100
+    ],
+    "steps": [
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       30
+      ],
+      "expect": true
+     },
+     {
+      "call": "balance",
+      "args": [
+       0
+      ],
+      "expect": 70
+     },
+     {
+      "call": "balance",
+      "args": [
+       1
+      ],
+      "expect": 130
+     },
+     {
+      "call": "total",
+      "args": [],
+      "expect": 300
+     }
+    ]
+   },
+   {
+    "name": "A transfer cannot overdraw",
+    "tier": "core",
+    "construct": [
+     2,
+     100
+    ],
+    "steps": [
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       101
+      ],
+      "expect": false
+     },
+     {
+      "call": "balance",
+      "args": [
+       0
+      ],
+      "expect": 100
+     },
+     {
+      "call": "balance",
+      "args": [
+       1
+      ],
+      "expect": 100
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       100
+      ],
+      "expect": true
+     },
+     {
+      "call": "balance",
+      "args": [
+       0
+      ],
+      "expect": 0
+     }
+    ]
+   },
+   {
+    "name": "Unknown accounts are refused",
+    "tier": "core",
+    "construct": [
+     2,
+     100
+    ],
+    "steps": [
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       5,
+       10
+      ],
+      "expect": false
+     },
+     {
+      "call": "transfer",
+      "args": [
+       -1,
+       0,
+       10
+      ],
+      "expect": false
+     },
+     {
+      "call": "balance",
+      "args": [
+       5
+      ],
+      "expect": -1
+     },
+     {
+      "call": "balance",
+      "args": [
+       -1
+      ],
+      "expect": -1
+     },
+     {
+      "call": "total",
+      "args": [],
+      "expect": 200
+     }
+    ]
+   },
+   {
+    "name": "Zero, negative and same-account transfers are refused",
+    "tier": "core",
+    "construct": [
+     2,
+     100
+    ],
+    "steps": [
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       0
+      ],
+      "expect": false
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       -5
+      ],
+      "expect": false
+     },
+     {
+      "call": "transfer",
+      "args": [
+       1,
+       1,
+       10
+      ],
+      "expect": false
+     },
+     {
+      "call": "total",
+      "args": [],
+      "expect": 200
+     },
+     {
+      "call": "balance",
+      "args": [
+       1
+      ],
+      "expect": 100
+     }
+    ]
+   },
+   {
+    "name": "Money keeps moving round a ring",
+    "tier": "extended",
+    "construct": [
+     3,
+     10
+    ],
+    "steps": [
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       10
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       1,
+       2,
+       20
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       2,
+       0,
+       30
+      ],
+      "expect": true
+     },
+     {
+      "call": "balance",
+      "args": [
+       0
+      ],
+      "expect": 30
+     },
+     {
+      "call": "balance",
+      "args": [
+       1
+      ],
+      "expect": 0
+     },
+     {
+      "call": "balance",
+      "args": [
+       2
+      ],
+      "expect": 0
+     },
+     {
+      "call": "total",
+      "args": [],
+      "expect": 30
+     }
+    ]
+   },
+   {
+    "name": "Many small transfers add up",
+    "tier": "extended",
+    "construct": [
+     2,
+     1000
+    ],
+    "steps": [
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "balance",
+      "args": [
+       0
+      ],
+      "expect": 650
+     },
+     {
+      "call": "balance",
+      "args": [
+       1
+      ],
+      "expect": 1350
+     }
+    ]
+   },
+   {
+    "name": "A refused transfer changes nothing",
+    "tier": "extended",
+    "construct": [
+     3,
+     50
+    ],
+    "steps": [
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       60
+      ],
+      "expect": false
+     },
+     {
+      "call": "transfer",
+      "args": [
+       2,
+       0,
+       10
+      ],
+      "expect": true
+     },
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       2,
+       70
+      ],
+      "expect": false
+     },
+     {
+      "call": "balance",
+      "args": [
+       0
+      ],
+      "expect": 60
+     },
+     {
+      "call": "balance",
+      "args": [
+       1
+      ],
+      "expect": 50
+     },
+     {
+      "call": "balance",
+      "args": [
+       2
+      ],
+      "expect": 40
+     }
+    ]
+   }
+  ],
+  "stress": [
+   {
+    "name": "Opposite transfers at the same time",
+    "construct": [
+     2,
+     100000
+    ],
+    "threads": 16,
+    "rounds": 60,
+    "iterations": 150,
+    "ops": [
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       1
+      ]
+     },
+     {
+      "call": "transfer",
+      "args": [
+       1,
+       0,
+       1
+      ]
+     }
+    ],
+    "final": [
+     {
+      "call": "total",
+      "args": [],
+      "expect": 200000
+     },
+     {
+      "call": "balance",
+      "args": [
+       0
+      ],
+      "expect": 100000
+     }
+    ]
+   },
+   {
+    "name": "Transfers in a ring",
+    "construct": [
+     4,
+     100000
+    ],
+    "threads": 32,
+    "rounds": 40,
+    "iterations": 60,
+    "ops": [
+     {
+      "call": "transfer",
+      "args": [
+       0,
+       1,
+       1
+      ]
+     },
+     {
+      "call": "transfer",
+      "args": [
+       1,
+       2,
+       1
+      ]
+     },
+     {
+      "call": "transfer",
+      "args": [
+       2,
+       3,
+       1
+      ]
+     },
+     {
+      "call": "transfer",
+      "args": [
+       3,
+       0,
+       1
+      ]
+     }
+    ],
+    "final": [
+     {
+      "call": "total",
+      "args": [],
+      "expect": 400000
+     }
+    ]
+   }
+  ],
+  "languages": [
+   "java",
+   "python",
+   "typescript"
+  ]
+ }
+}

@@ -103,6 +103,17 @@ export class ManualTimers implements TimerApi {
     return this.timers.size
   }
 
+  /** Fires the oldest timer set with exactly `ms`, leaving the others. */
+  fireWithDelay(ms: number): boolean {
+    for (const [handle, timer] of this.timers) {
+      if (timer.ms !== ms) continue
+      this.timers.delete(handle)
+      timer.fn()
+      return true
+    }
+    return false
+  }
+
   fireNext(): boolean {
     const first = this.timers.entries().next()
     if (first.done) return false

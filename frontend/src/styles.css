@@ -1108,3 +1108,161 @@ textarea {
   margin: 0.1rem 0;
   font-size: 0.85rem;
 }
+
+/* ── Design round workspace: files, UML, console ──────────────────────────── */
+
+.ide__editor[hidden] {
+  display: none;
+}
+
+.link-button {
+  font: inherit;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.link-button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.lld-ide__main {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
+.lld-ide__hint code {
+  font-size: 0.85em;
+}
+
+.lld-files {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  width: 190px;
+  flex: none;
+  padding: 0.5rem;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  overflow-y: auto;
+}
+
+.lld-files__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lld-files__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+}
+
+.lld-files__name {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  padding: 0.25rem 0.4rem;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lld-files__name--active {
+  background: var(--info-bg);
+  font-weight: 600;
+}
+
+.lld-files__uml {
+  flex: none;
+  margin-top: 0.4rem;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 4px 4px;
+}
+
+.lld-files__actions,
+.lld-files__confirm {
+  display: flex;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+}
+
+.lld-files__confirm {
+  flex-direction: column;
+}
+
+.lld-files__input {
+  width: 100%;
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.lld-files__error {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.lld-ide__stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.uml {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  height: 100%;
+}
+
+.uml__source,
+.uml__preview {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0.5rem;
+  overflow: auto;
+}
+
+.uml__source {
+  border-right: 1px solid var(--border);
+}
+
+.uml__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.4rem;
+  font-size: 0.85rem;
+}
+
+.uml__source textarea {
+  flex: 1;
+  min-height: 120px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  resize: none;
+}
+
+.uml__preview img {
+  max-width: 100%;
+  height: auto;
+}
+
+.uml__error {
+  white-space: pre-wrap;
+  font-size: 0.85rem;
+}

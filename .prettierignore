@@ -6,3 +6,4 @@ package-lock.json
 .env
 .env.*
 backend/content/problems/**/problem.json
+backend/content/lld-problems/**

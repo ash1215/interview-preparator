@@ -1,0 +1,608 @@
+{
+ "id": "lld-lru-cache",
+ "title": "LRU Cache",
+ "difficulty": "medium",
+ "topics": [
+  "concurrency",
+  "design_patterns",
+  "in_memory_indexing"
+ ],
+ "slug": "lru-cache",
+ "spec": {
+  "kind": "lld",
+  "className": "LruCache",
+  "constructorParams": [
+   {
+    "name": "capacity",
+    "type": "int"
+   }
+  ],
+  "methods": [
+   {
+    "name": "get",
+    "params": [
+     {
+      "name": "key",
+      "type": "int"
+     }
+    ],
+    "returns": "int",
+    "doc": "the value for the key, or -1 when it is not cached; reading a key makes it the most recently used"
+   },
+   {
+    "name": "put",
+    "params": [
+     {
+      "name": "key",
+      "type": "int"
+     },
+     {
+      "name": "value",
+      "type": "int"
+     }
+    ],
+    "returns": "void",
+    "doc": "stores the value and makes the key the most recently used; when the cache is over capacity the least recently used key is dropped"
+   },
+   {
+    "name": "size",
+    "params": [],
+    "returns": "int",
+    "doc": "how many keys are cached"
+   },
+   {
+    "name": "keys",
+    "params": [],
+    "returns": "int[]",
+    "doc": "the cached keys from the most recently used to the least recently used"
+   }
+  ],
+  "tests": [
+   {
+    "name": "Stores and reads values",
+    "tier": "core",
+    "construct": [
+     2
+    ],
+    "steps": [
+     {
+      "call": "put",
+      "args": [
+       1,
+       10
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       2,
+       20
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       1
+      ],
+      "expect": 10
+     },
+     {
+      "call": "get",
+      "args": [
+       2
+      ],
+      "expect": 20
+     },
+     {
+      "call": "size",
+      "args": [],
+      "expect": 2
+     }
+    ]
+   },
+   {
+    "name": "A missing key reads as minus one",
+    "tier": "core",
+    "construct": [
+     2
+    ],
+    "steps": [
+     {
+      "call": "get",
+      "args": [
+       5
+      ],
+      "expect": -1
+     },
+     {
+      "call": "put",
+      "args": [
+       5,
+       50
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       5
+      ],
+      "expect": 50
+     },
+     {
+      "call": "get",
+      "args": [
+       6
+      ],
+      "expect": -1
+     }
+    ]
+   },
+   {
+    "name": "The least recently used key is evicted",
+    "tier": "core",
+    "construct": [
+     2
+    ],
+    "steps": [
+     {
+      "call": "put",
+      "args": [
+       1,
+       1
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       2,
+       2
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       3,
+       3
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       1
+      ],
+      "expect": -1
+     },
+     {
+      "call": "get",
+      "args": [
+       2
+      ],
+      "expect": 2
+     },
+     {
+      "call": "get",
+      "args": [
+       3
+      ],
+      "expect": 3
+     },
+     {
+      "call": "size",
+      "args": [],
+      "expect": 2
+     }
+    ]
+   },
+   {
+    "name": "Reading a key protects it from eviction",
+    "tier": "core",
+    "construct": [
+     2
+    ],
+    "steps": [
+     {
+      "call": "put",
+      "args": [
+       1,
+       1
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       2,
+       2
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       1
+      ],
+      "expect": 1
+     },
+     {
+      "call": "put",
+      "args": [
+       3,
+       3
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       2
+      ],
+      "expect": -1
+     },
+     {
+      "call": "get",
+      "args": [
+       1
+      ],
+      "expect": 1
+     },
+     {
+      "call": "get",
+      "args": [
+       3
+      ],
+      "expect": 3
+     }
+    ]
+   },
+   {
+    "name": "Keys are listed from newest to oldest",
+    "tier": "core",
+    "construct": [
+     3
+    ],
+    "steps": [
+     {
+      "call": "put",
+      "args": [
+       1,
+       1
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       2,
+       2
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       3,
+       3
+      ]
+     },
+     {
+      "call": "keys",
+      "args": [],
+      "expect": [
+       3,
+       2,
+       1
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       1
+      ],
+      "expect": 1
+     },
+     {
+      "call": "keys",
+      "args": [],
+      "expect": [
+       1,
+       3,
+       2
+      ]
+     }
+    ]
+   },
+   {
+    "name": "Updating a key replaces its value and refreshes it",
+    "tier": "extended",
+    "construct": [
+     2
+    ],
+    "steps": [
+     {
+      "call": "put",
+      "args": [
+       1,
+       1
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       2,
+       2
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       1,
+       100
+      ]
+     },
+     {
+      "call": "size",
+      "args": [],
+      "expect": 2
+     },
+     {
+      "call": "put",
+      "args": [
+       3,
+       3
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       2
+      ],
+      "expect": -1
+     },
+     {
+      "call": "get",
+      "args": [
+       1
+      ],
+      "expect": 100
+     }
+    ]
+   },
+   {
+    "name": "A cache of one holds only the last key",
+    "tier": "extended",
+    "construct": [
+     1
+    ],
+    "steps": [
+     {
+      "call": "put",
+      "args": [
+       1,
+       1
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       2,
+       2
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       1
+      ],
+      "expect": -1
+     },
+     {
+      "call": "get",
+      "args": [
+       2
+      ],
+      "expect": 2
+     },
+     {
+      "call": "keys",
+      "args": [],
+      "expect": [
+       2
+      ]
+     }
+    ]
+   },
+   {
+    "name": "A long run keeps the newest keys",
+    "tier": "extended",
+    "construct": [
+     3
+    ],
+    "steps": [
+     {
+      "call": "put",
+      "args": [
+       1,
+       10
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       2,
+       20
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       3,
+       30
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       4,
+       40
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       5,
+       50
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       6,
+       60
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       7,
+       70
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       8,
+       80
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       9,
+       90
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       10,
+       100
+      ]
+     },
+     {
+      "call": "size",
+      "args": [],
+      "expect": 3
+     },
+     {
+      "call": "keys",
+      "args": [],
+      "expect": [
+       10,
+       9,
+       8
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       7
+      ],
+      "expect": -1
+     },
+     {
+      "call": "get",
+      "args": [
+       8
+      ],
+      "expect": 80
+     }
+    ]
+   },
+   {
+    "name": "Reading a missing key does not change the order",
+    "tier": "extended",
+    "construct": [
+     2
+    ],
+    "steps": [
+     {
+      "call": "put",
+      "args": [
+       1,
+       1
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       2,
+       2
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       9
+      ],
+      "expect": -1
+     },
+     {
+      "call": "keys",
+      "args": [],
+      "expect": [
+       2,
+       1
+      ]
+     }
+    ]
+   }
+  ],
+  "stress": [
+   {
+    "name": "Readers and writers share a small cache",
+    "construct": [
+     2
+    ],
+    "threads": 32,
+    "rounds": 120,
+    "iterations": 40,
+    "ops": [
+     {
+      "call": "put",
+      "args": [
+       1,
+       10
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       2,
+       20
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       3,
+       30
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       1
+      ]
+     }
+    ],
+    "final": [
+     {
+      "call": "size",
+      "args": [],
+      "expect": 2
+     }
+    ]
+   }
+  ],
+  "languages": [
+   "java",
+   "python",
+   "typescript"
+  ]
+ }
+}

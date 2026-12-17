@@ -1,0 +1,578 @@
+{
+ "id": "lld-parking-lot",
+ "title": "Parking Lot",
+ "difficulty": "medium",
+ "topics": [
+  "design_patterns",
+  "solid",
+  "concurrency"
+ ],
+ "slug": "parking-lot",
+ "spec": {
+  "kind": "lld",
+  "className": "ParkingLot",
+  "constructorParams": [
+   {
+    "name": "bikeSpots",
+    "type": "int"
+   },
+   {
+    "name": "carSpots",
+    "type": "int"
+   }
+  ],
+  "methods": [
+   {
+    "name": "park",
+    "params": [
+     {
+      "name": "vehicleType",
+      "type": "string"
+     }
+    ],
+    "returns": "string",
+    "doc": "parks a vehicle of type bike or car and returns a ticket T1, T2, ... in the order of successful parks; a car needs a car spot, a bike takes a bike spot or, when none is left, a car spot; returns an empty string when nothing fits or the type is unknown"
+   },
+   {
+    "name": "unpark",
+    "params": [
+     {
+      "name": "ticket",
+      "type": "string"
+     },
+     {
+      "name": "minutes",
+      "type": "int"
+     }
+    ],
+    "returns": "int",
+    "doc": "frees the spot and returns the fee; -1 for an unknown ticket or one already used. Fee per started hour: bike 10, car 20, and a bike sitting in a car spot pays the car rate. The first 15 minutes are free"
+   },
+   {
+    "name": "available",
+    "params": [
+     {
+      "name": "vehicleType",
+      "type": "string"
+     }
+    ],
+    "returns": "int",
+    "doc": "how many more of that type can be parked now (a bike can use car spots, a car cannot use bike spots); -1 for an unknown type"
+   },
+   {
+    "name": "isParked",
+    "params": [
+     {
+      "name": "ticket",
+      "type": "string"
+     }
+    ],
+    "returns": "bool",
+    "doc": "true while the ticket's vehicle is in the lot"
+   }
+  ],
+  "tests": [
+   {
+    "name": "Tickets are numbered in order",
+    "tier": "core",
+    "construct": [
+     2,
+     2
+    ],
+    "steps": [
+     {
+      "call": "park",
+      "args": [
+       "car"
+      ],
+      "expect": "T1"
+     },
+     {
+      "call": "park",
+      "args": [
+       "bike"
+      ],
+      "expect": "T2"
+     },
+     {
+      "call": "isParked",
+      "args": [
+       "T1"
+      ],
+      "expect": true
+     },
+     {
+      "call": "isParked",
+      "args": [
+       "T9"
+      ],
+      "expect": false
+     }
+    ]
+   },
+   {
+    "name": "Availability counts the spots",
+    "tier": "core",
+    "construct": [
+     2,
+     3
+    ],
+    "steps": [
+     {
+      "call": "available",
+      "args": [
+       "bike"
+      ],
+      "expect": 5
+     },
+     {
+      "call": "available",
+      "args": [
+       "car"
+      ],
+      "expect": 3
+     },
+     {
+      "call": "park",
+      "args": [
+       "car"
+      ],
+      "expect": "T1"
+     },
+     {
+      "call": "available",
+      "args": [
+       "car"
+      ],
+      "expect": 2
+     },
+     {
+      "call": "available",
+      "args": [
+       "bike"
+      ],
+      "expect": 4
+     }
+    ]
+   },
+   {
+    "name": "A car cannot use a bike spot",
+    "tier": "core",
+    "construct": [
+     3,
+     1
+    ],
+    "steps": [
+     {
+      "call": "park",
+      "args": [
+       "car"
+      ],
+      "expect": "T1"
+     },
+     {
+      "call": "park",
+      "args": [
+       "car"
+      ],
+      "expect": ""
+     },
+     {
+      "call": "available",
+      "args": [
+       "car"
+      ],
+      "expect": 0
+     },
+     {
+      "call": "available",
+      "args": [
+       "bike"
+      ],
+      "expect": 3
+     }
+    ]
+   },
+   {
+    "name": "A bike takes a car spot when the bike spots are full",
+    "tier": "core",
+    "construct": [
+     1,
+     1
+    ],
+    "steps": [
+     {
+      "call": "park",
+      "args": [
+       "bike"
+      ],
+      "expect": "T1"
+     },
+     {
+      "call": "park",
+      "args": [
+       "bike"
+      ],
+      "expect": "T2"
+     },
+     {
+      "call": "park",
+      "args": [
+       "bike"
+      ],
+      "expect": ""
+     },
+     {
+      "call": "available",
+      "args": [
+       "bike"
+      ],
+      "expect": 0
+     },
+     {
+      "call": "available",
+      "args": [
+       "car"
+      ],
+      "expect": 0
+     }
+    ]
+   },
+   {
+    "name": "Fees are per started hour",
+    "tier": "core",
+    "construct": [
+     1,
+     1
+    ],
+    "steps": [
+     {
+      "call": "park",
+      "args": [
+       "car"
+      ],
+      "expect": "T1"
+     },
+     {
+      "call": "unpark",
+      "args": [
+       "T1",
+       61
+      ],
+      "expect": 40
+     },
+     {
+      "call": "park",
+      "args": [
+       "bike"
+      ],
+      "expect": "T2"
+     },
+     {
+      "call": "unpark",
+      "args": [
+       "T2",
+       60
+      ],
+      "expect": 10
+     },
+     {
+      "call": "isParked",
+      "args": [
+       "T1"
+      ],
+      "expect": false
+     }
+    ]
+   },
+   {
+    "name": "The first minutes are free",
+    "tier": "core",
+    "construct": [
+     1,
+     1
+    ],
+    "steps": [
+     {
+      "call": "park",
+      "args": [
+       "car"
+      ],
+      "expect": "T1"
+     },
+     {
+      "call": "unpark",
+      "args": [
+       "T1",
+       15
+      ],
+      "expect": 0
+     },
+     {
+      "call": "park",
+      "args": [
+       "car"
+      ],
+      "expect": "T2"
+     },
+     {
+      "call": "unpark",
+      "args": [
+       "T2",
+       16
+      ],
+      "expect": 20
+     }
+    ]
+   },
+   {
+    "name": "A ticket works once",
+    "tier": "core",
+    "construct": [
+     1,
+     1
+    ],
+    "steps": [
+     {
+      "call": "park",
+      "args": [
+       "bike"
+      ],
+      "expect": "T1"
+     },
+     {
+      "call": "unpark",
+      "args": [
+       "T1",
+       30
+      ],
+      "expect": 10
+     },
+     {
+      "call": "unpark",
+      "args": [
+       "T1",
+       30
+      ],
+      "expect": -1
+     },
+     {
+      "call": "unpark",
+      "args": [
+       "nope",
+       30
+      ],
+      "expect": -1
+     }
+    ]
+   },
+   {
+    "name": "A freed spot is reused",
+    "tier": "extended",
+    "construct": [
+     0,
+     1
+    ],
+    "steps": [
+     {
+      "call": "park",
+      "args": [
+       "car"
+      ],
+      "expect": "T1"
+     },
+     {
+      "call": "park",
+      "args": [
+       "car"
+      ],
+      "expect": ""
+     },
+     {
+      "call": "unpark",
+      "args": [
+       "T1",
+       20
+      ],
+      "expect": 20
+     },
+     {
+      "call": "park",
+      "args": [
+       "car"
+      ],
+      "expect": "T2"
+     },
+     {
+      "call": "available",
+      "args": [
+       "car"
+      ],
+      "expect": 0
+     }
+    ]
+   },
+   {
+    "name": "A bike in a car spot pays the car rate",
+    "tier": "extended",
+    "construct": [
+     1,
+     1
+    ],
+    "steps": [
+     {
+      "call": "park",
+      "args": [
+       "bike"
+      ],
+      "expect": "T1"
+     },
+     {
+      "call": "park",
+      "args": [
+       "bike"
+      ],
+      "expect": "T2"
+     },
+     {
+      "call": "unpark",
+      "args": [
+       "T2",
+       50
+      ],
+      "expect": 20
+     },
+     {
+      "call": "unpark",
+      "args": [
+       "T1",
+       50
+      ],
+      "expect": 10
+     }
+    ]
+   },
+   {
+    "name": "Unknown vehicle types are refused",
+    "tier": "extended",
+    "construct": [
+     1,
+     1
+    ],
+    "steps": [
+     {
+      "call": "park",
+      "args": [
+       "truck"
+      ],
+      "expect": ""
+     },
+     {
+      "call": "available",
+      "args": [
+       "truck"
+      ],
+      "expect": -1
+     },
+     {
+      "call": "available",
+      "args": [
+       "bike"
+      ],
+      "expect": 2
+     },
+     {
+      "call": "park",
+      "args": [
+       "car"
+      ],
+      "expect": "T1"
+     }
+    ]
+   },
+   {
+    "name": "Tickets are only used by successful parks",
+    "tier": "extended",
+    "construct": [
+     0,
+     1
+    ],
+    "steps": [
+     {
+      "call": "park",
+      "args": [
+       "car"
+      ],
+      "expect": "T1"
+     },
+     {
+      "call": "park",
+      "args": [
+       "car"
+      ],
+      "expect": ""
+     },
+     {
+      "call": "park",
+      "args": [
+       "bike"
+      ],
+      "expect": ""
+     },
+     {
+      "call": "unpark",
+      "args": [
+       "T1",
+       10
+      ],
+      "expect": 0
+     },
+     {
+      "call": "park",
+      "args": [
+       "bike"
+      ],
+      "expect": "T2"
+     }
+    ]
+   }
+  ],
+  "stress": [
+   {
+    "name": "More cars than spots",
+    "construct": [
+     0,
+     5
+    ],
+    "threads": 32,
+    "rounds": 250,
+    "ops": [
+     {
+      "call": "park",
+      "args": [
+       "car"
+      ]
+     }
+    ],
+    "resultCount": {
+     "value": "",
+     "times": 27
+    },
+    "final": [
+     {
+      "call": "available",
+      "args": [
+       "car"
+      ],
+      "expect": 0
+     }
+    ]
+   }
+  ],
+  "languages": [
+   "java",
+   "python",
+   "typescript"
+  ]
+ }
+}

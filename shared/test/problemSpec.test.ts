@@ -87,11 +87,11 @@ describe('FunctionProblemSpecSchema', () => {
 })
 
 describe('ExecuteRequestSchema', () => {
-  it('accepts the three run kinds and rejects others', () => {
-    for (const runKind of ['custom_stdin', 'sample_tests', 'hidden_tests']) {
+  it('accepts the four run kinds and rejects others', () => {
+    for (const runKind of ['custom_stdin', 'sample_tests', 'hidden_tests', 'concurrency_stress']) {
       expect(ExecuteRequestSchema.safeParse({ runKind }).success).toBe(true)
     }
-    expect(ExecuteRequestSchema.safeParse({ runKind: 'concurrency_stress' }).success).toBe(false)
+    expect(ExecuteRequestSchema.safeParse({ runKind: 'race_everything' }).success).toBe(false)
     expect(
       ExecuteRequestSchema.safeParse({ runKind: 'custom_stdin', customInput: 'x'.repeat(20_001) })
         .success,

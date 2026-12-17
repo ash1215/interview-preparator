@@ -2,19 +2,23 @@
 import { useEffect, useState } from 'react'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { DsaRoundConfigSchema, type InterviewDto, type WorkspaceState } from '@ip/shared'
+import type { MermaidRenderer } from '../editor/mermaid'
 import type { CodeEditorFactory } from '../editor/types'
 import type { InterviewSessionControls } from '../hooks/useInterviewSession'
+import { useProblemView } from '../hooks/useProblemView'
 import { api as defaultApi, type Api } from '../services/api'
 import type { TimerApi } from '../services/interviewSocket'
 import { useSessionStore } from '../stores/sessionStore'
 import { useWorkspaceStore } from '../stores/workspaceStore'
 import { MonacoIdePanel } from './MonacoIdePanel'
-import { ProblemPanel, type ProblemView } from './ProblemPanel'
+import { ProblemPanel } from './ProblemPanel'
 
 /** What a test can replace: the editor (Monaco cannot run in jsdom) and the timers. */
 export interface IdeDeps {
   createEditor?: CodeEditorFactory
   timers?: TimerApi
+  /** Draws the UML tab of a design round; the real one loads Mermaid on first use. */
+  renderMermaid?: MermaidRenderer
 }
 
 export interface DsaWorkspaceProps {
@@ -25,7 +29,7 @@ export interface DsaWorkspaceProps {
 }
 
 export function DsaWorkspace({ interview, controls, api = defaultApi, ide }: DsaWorkspaceProps) {
-  const [view, setView] = useState<ProblemView>({ kind: 'loading' })
+  const view = useProblemView(interview, api.getProblem)
   const workspace = useWorkspaceStore((s) => s.workspace)
   const status = useSessionStore((s) => s.status)
   // The editor starts from the first workspace the server sends and is not moved after that.
@@ -34,28 +38,7 @@ export function DsaWorkspace({ interview, controls, api = defaultApi, ide }: Dsa
     if (workspace && !initial) setInitial(workspace)
   }, [workspace, initial])
 
-  const [problemId, customPrompt] = [interview.problemId, interview.customPrompt]
   const interviewId = interview.id
-  const getProblem = api.getProblem
-  useEffect(() => {
-    let cancelled = false
-    setView({ kind: 'loading' })
-    getProblem(interviewId)
-      .then((problem) => {
-        if (cancelled) return
-        if (problem) setView({ kind: 'problem', problem })
-        else if (customPrompt) setView({ kind: 'custom', markdown: customPrompt })
-        else setView({ kind: 'none' })
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setView({ kind: 'error', message: err instanceof Error ? err.message : 'unknown error' })
-        }
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [getProblem, interviewId, problemId, customPrompt])
 
   const parsed = DsaRoundConfigSchema.safeParse(interview.config)
   const config = parsed.success ? parsed.data : DsaRoundConfigSchema.parse({})

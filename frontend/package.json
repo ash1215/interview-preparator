@@ -14,6 +14,7 @@
     "@ip/shared": "*",
     "@tanstack/react-query": "^5.62.0",
     "katex": "^0.19.1",
+    "mermaid": "^13.0.0",
     "monaco-editor": "^0.58.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

@@ -1,0 +1,90 @@
+{
+  "id": "lld-ticket-booking",
+  "slug": "ticket-booking",
+  "title": "Ticket Booking",
+  "difficulty": "medium",
+  "topics": ["concurrency", "error_handling", "in_memory_indexing"],
+  "spec": {
+    "kind": "lld",
+    "className": "TicketBooking",
+    "constructorParams": [{ "name": "seats", "type": "int" }],
+    "methods": [
+      { "name": "book", "params": [{ "name": "user", "type": "string" }, { "name": "seat", "type": "int" }], "returns": "bool",
+        "doc": "true when the seat exists and is free; false for a taken seat, a seat number outside 1..seats, or a blank user" },
+      { "name": "cancel", "params": [{ "name": "user", "type": "string" }, { "name": "seat", "type": "int" }], "returns": "bool",
+        "doc": "true only when this user holds the seat; the seat is then free again" },
+      { "name": "owner", "params": [{ "name": "seat", "type": "int" }], "returns": "string",
+        "doc": "the user holding the seat, or an empty string when it is free or does not exist" },
+      { "name": "available", "params": [], "returns": "int", "doc": "how many seats are free" },
+      { "name": "seatsOf", "params": [{ "name": "user", "type": "string" }], "returns": "int[]",
+        "doc": "the seats this user holds, in ascending order" }
+    ],
+    "tests": [
+      { "name": "Books a free seat", "tier": "core", "construct": [3], "steps": [
+        { "call": "book", "args": ["ann", 1], "expect": true },
+        { "call": "owner", "args": [1], "expect": "ann" },
+        { "call": "available", "args": [], "expect": 2 } ] },
+      { "name": "A taken seat cannot be booked again", "tier": "core", "construct": [3], "steps": [
+        { "call": "book", "args": ["ann", 1], "expect": true },
+        { "call": "book", "args": ["bob", 1], "expect": false },
+        { "call": "book", "args": ["ann", 1], "expect": false },
+        { "call": "owner", "args": [1], "expect": "ann" } ] },
+      { "name": "Seats outside the hall are refused", "tier": "core", "construct": [3], "steps": [
+        { "call": "book", "args": ["ann", 0], "expect": false },
+        { "call": "book", "args": ["ann", 4], "expect": false },
+        { "call": "book", "args": ["ann", -1], "expect": false },
+        { "call": "available", "args": [], "expect": 3 } ] },
+      { "name": "The holder can cancel and the seat is free again", "tier": "core", "construct": [3], "steps": [
+        { "call": "book", "args": ["ann", 2], "expect": true },
+        { "call": "cancel", "args": ["ann", 2], "expect": true },
+        { "call": "owner", "args": [2], "expect": "" },
+        { "call": "available", "args": [], "expect": 3 },
+        { "call": "book", "args": ["bob", 2], "expect": true },
+        { "call": "owner", "args": [2], "expect": "bob" } ] },
+      { "name": "Only the holder can cancel", "tier": "core", "construct": [3], "steps": [
+        { "call": "book", "args": ["ann", 2], "expect": true },
+        { "call": "cancel", "args": ["bob", 2], "expect": false },
+        { "call": "owner", "args": [2], "expect": "ann" } ] },
+      { "name": "Seats of a user come back in ascending order", "tier": "core", "construct": [5], "steps": [
+        { "call": "book", "args": ["ann", 4], "expect": true },
+        { "call": "book", "args": ["ann", 1], "expect": true },
+        { "call": "book", "args": ["bob", 2], "expect": true },
+        { "call": "seatsOf", "args": ["ann"], "expect": [1, 4] },
+        { "call": "seatsOf", "args": ["bob"], "expect": [2] },
+        { "call": "seatsOf", "args": ["zed"], "expect": [] } ] },
+      { "name": "Cancelling a free seat or a missing seat fails", "tier": "extended", "construct": [2], "steps": [
+        { "call": "cancel", "args": ["ann", 1], "expect": false },
+        { "call": "cancel", "args": ["ann", 9], "expect": false },
+        { "call": "available", "args": [], "expect": 2 } ] },
+      { "name": "A blank user cannot book", "tier": "extended", "construct": [2], "steps": [
+        { "call": "book", "args": ["", 1], "expect": false },
+        { "call": "book", "args": ["   ", 2], "expect": false },
+        { "call": "available", "args": [], "expect": 2 } ] },
+      { "name": "A full hall refuses everyone", "tier": "extended", "construct": [2], "steps": [
+        { "call": "book", "args": ["ann", 1], "expect": true },
+        { "call": "book", "args": ["bob", 2], "expect": true },
+        { "call": "available", "args": [], "expect": 0 },
+        { "call": "book", "args": ["cy", 1], "expect": false },
+        { "call": "book", "args": ["cy", 2], "expect": false } ] },
+      { "name": "Cancelling frees only that seat", "tier": "extended", "construct": [4], "steps": [
+        { "call": "book", "args": ["ann", 1], "expect": true },
+        { "call": "book", "args": ["ann", 2], "expect": true },
+        { "call": "cancel", "args": ["ann", 1], "expect": true },
+        { "call": "seatsOf", "args": ["ann"], "expect": [2] },
+        { "call": "available", "args": [], "expect": 3 } ] }
+    ],
+    "stress": [
+      { "name": "Many threads grab the same seat", "construct": [10], "threads": 32, "rounds": 300,
+        "ops": [{ "call": "book", "args": ["ann", 1] }],
+        "resultCount": { "value": true, "times": 1 },
+        "final": [{ "call": "available", "args": [], "expect": 9 }] },
+      { "name": "Four seats, thirty-two buyers", "construct": [200], "threads": 32, "rounds": 200,
+        "ops": [
+          { "call": "book", "args": ["a", 1] }, { "call": "book", "args": ["b", 2] },
+          { "call": "book", "args": ["c", 3] }, { "call": "book", "args": ["d", 4] } ],
+        "resultCount": { "value": true, "times": 4 },
+        "final": [{ "call": "available", "args": [], "expect": 196 }] }
+    ],
+    "languages": ["java", "python", "typescript"]
+  }
+}

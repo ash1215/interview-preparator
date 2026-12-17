@@ -12,6 +12,7 @@ import {
   makeInterview,
   makeSessionState,
   makeTurn,
+  makeWorkspace,
   type FakeSocket,
 } from '../test/fakes'
 import { createFakeEditors, type FakeEditors } from '../test/fakeEditor'
@@ -145,6 +146,33 @@ describe('loading and connecting', () => {
     await waitFor(() => expect(editors.editors).toHaveLength(1))
     expect(editors.last.shown).toBe('solution.py')
     expect(editors.last.shownContent).toBe('# start\n')
+  })
+
+  it('opens the design workspace, with its files and diagram tab, for a design round', async () => {
+    const interview = makeInterview({
+      roundType: 'lld',
+      config: {
+        codeExpectation: 'skeleton_and_core',
+        concurrencyMode: 'conceptual_discussion',
+        umlExpectation: 'optional',
+        extensibilityTwist: true,
+        focusAreas: ['solid'],
+        language: 'java',
+        durationMinutes: 60,
+      },
+    })
+    const { socket } = await openPage({ interview })
+    connect(socket, {
+      interview,
+      workspace: makeWorkspace({
+        files: { 'Garage.java': { language: 'java', content: 'public class Garage {}' } },
+        activeFilePath: 'Garage.java',
+      }),
+    })
+    await waitFor(() => expect(editors.editors).toHaveLength(1))
+    expect(editors.last.shown).toBe('Garage.java')
+    expect(await screen.findByRole('tab', { name: 'UML diagram' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'New file' })).toBeTruthy()
   })
 
   it('tells the user when the server refuses the interview', async () => {

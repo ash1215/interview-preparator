@@ -109,4 +109,25 @@ describe('EditorSync', () => {
     expect(sent).toHaveLength(1)
     expect(timers.pending).toBe(0)
   })
+
+  it('leaves the diagram out of the patch unless the source has one', () => {
+    expect(make().snapshot().patch).not.toHaveProperty('umlMermaid')
+  })
+
+  it('includes the diagram text, and null when it is empty', () => {
+    let uml: string | null = 'classDiagram\n    class A'
+    const sync = new EditorSync({
+      source: { ...source, umlMermaid: () => uml },
+      timers,
+      send: (patch, revision) => {
+        sent.push({ patch, revision })
+        return true
+      },
+    })
+    expect(sync.snapshot().patch.umlMermaid).toBe('classDiagram\n    class A')
+    uml = null
+    sync.markChanged()
+    timers.fireNext()
+    expect(sent[0]?.patch.umlMermaid).toBeNull()
+  })
 })

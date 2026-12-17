@@ -7,9 +7,9 @@ import type { PhaseDefinition, RoundBlueprint } from './types'
 
 const EXPECTATION: Record<LldRoundConfig['codeExpectation'], string> = {
   full_runnable:
-    'The candidate should produce a complete, runnable solution. Expect working code and test it against the actual results.',
+    'The candidate should produce a complete, runnable solution. They can run the tests (core and extended cases); judge their work against the actual results and expect every method to be implemented.',
   skeleton_and_core:
-    'The candidate should write the class skeleton and one core flow in real code. Stubbed methods for the rest are fine; do not ask them to finish every method.',
+    'The candidate should write the class skeleton and one core flow in real code. Stubbed methods for the rest are fine; do not ask them to finish every method. Their test runs cover the core cases only, so a failure outside the flow they chose is expected.',
   interfaces_and_pseudocode:
     'The candidate should define interfaces and write pseudocode for the key flows. Code is not executed in this round.',
 }
@@ -19,7 +19,7 @@ const CONCURRENCY: Record<LldRoundConfig['concurrencyMode'], string> = {
   conceptual_discussion:
     'Discuss thread-safety conceptually: where shared state lives, what could race, and how they would protect it. No stress test is run.',
   executable_stress_test:
-    'The candidate can run a concurrency stress test. When a result shows a race, discuss the actual output with them.',
+    'The candidate can run a concurrency stress test that calls the class from many threads. When a result shows "Race Detected", read the scenario and the reason in the test results and discuss that actual output with them: what interleaving causes it and how they would fix it. Do not tell them the fix outright.',
 }
 
 const UML: Record<LldRoundConfig['umlExpectation'], string> = {
@@ -112,6 +112,6 @@ export const lldBlueprint: RoundBlueprint<LldRoundConfig> = {
 
   getMidRoundTwistDirective(config) {
     if (!config.extensibilityTwist) return null
-    return 'Introduce ONE new requirement now, in a sentence or two, that tests how well the candidate design extends (a new variant, a new rule, or a new consumer). Pick one that fits their current design. Then ask how they would change it.'
+    return 'Introduce ONE new requirement now, in a sentence or two, that tests how well the candidate design extends (a new variant, a new rule, or a new consumer). If the private interviewer notes name a twist, use that one; otherwise pick one that fits their current design. Then ask how they would change it, before they edit any code.'
   },
 }

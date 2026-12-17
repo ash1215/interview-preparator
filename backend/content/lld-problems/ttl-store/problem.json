@@ -1,0 +1,773 @@
+{
+ "id": "lld-ttl-store",
+ "title": "Key-Value Store with Expiry",
+ "difficulty": "easy",
+ "topics": [
+  "in_memory_indexing",
+  "clean_testing",
+  "error_handling"
+ ],
+ "slug": "ttl-store",
+ "spec": {
+  "kind": "lld",
+  "className": "TtlStore",
+  "constructorParams": [],
+  "methods": [
+   {
+    "name": "put",
+    "params": [
+     {
+      "name": "key",
+      "type": "string"
+     },
+     {
+      "name": "value",
+      "type": "string"
+     },
+     {
+      "name": "ttlMs",
+      "type": "int"
+     },
+     {
+      "name": "nowMs",
+      "type": "int"
+     }
+    ],
+    "returns": "void",
+    "doc": "stores the value; it stays readable while now < nowMs + ttlMs. A ttlMs of zero or less means it never expires. Putting an existing key replaces value and expiry"
+   },
+   {
+    "name": "get",
+    "params": [
+     {
+      "name": "key",
+      "type": "string"
+     },
+     {
+      "name": "nowMs",
+      "type": "int"
+     }
+    ],
+    "returns": "string",
+    "doc": "the value, or an empty string when the key is missing or has expired"
+   },
+   {
+    "name": "remove",
+    "params": [
+     {
+      "name": "key",
+      "type": "string"
+     },
+     {
+      "name": "nowMs",
+      "type": "int"
+     }
+    ],
+    "returns": "bool",
+    "doc": "removes the key; true only when it was readable at this time (an expired or missing key gives false)"
+   },
+   {
+    "name": "count",
+    "params": [
+     {
+      "name": "nowMs",
+      "type": "int"
+     }
+    ],
+    "returns": "int",
+    "doc": "how many keys are readable at this time"
+   },
+   {
+    "name": "keys",
+    "params": [
+     {
+      "name": "nowMs",
+      "type": "int"
+     }
+    ],
+    "returns": "string[]",
+    "doc": "the readable keys in ascending (alphabetical) order"
+   }
+  ],
+  "tests": [
+   {
+    "name": "Stores and reads a value",
+    "tier": "core",
+    "construct": [],
+    "steps": [
+     {
+      "call": "put",
+      "args": [
+       "a",
+       "1",
+       1000,
+       0
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "a",
+       10
+      ],
+      "expect": "1"
+     },
+     {
+      "call": "get",
+      "args": [
+       "b",
+       10
+      ],
+      "expect": ""
+     }
+    ]
+   },
+   {
+    "name": "A value expires at its deadline",
+    "tier": "core",
+    "construct": [],
+    "steps": [
+     {
+      "call": "put",
+      "args": [
+       "a",
+       "1",
+       100,
+       50
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "a",
+       149
+      ],
+      "expect": "1"
+     },
+     {
+      "call": "get",
+      "args": [
+       "a",
+       150
+      ],
+      "expect": ""
+     },
+     {
+      "call": "get",
+      "args": [
+       "a",
+       1000
+      ],
+      "expect": ""
+     }
+    ]
+   },
+   {
+    "name": "A ttl of zero never expires",
+    "tier": "core",
+    "construct": [],
+    "steps": [
+     {
+      "call": "put",
+      "args": [
+       "a",
+       "1",
+       0,
+       0
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "a",
+       1000000
+      ],
+      "expect": "1"
+     },
+     {
+      "call": "count",
+      "args": [
+       5
+      ],
+      "expect": 1
+     }
+    ]
+   },
+   {
+    "name": "Putting again replaces value and expiry",
+    "tier": "core",
+    "construct": [],
+    "steps": [
+     {
+      "call": "put",
+      "args": [
+       "a",
+       "1",
+       100,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "a",
+       "2",
+       100,
+       90
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "a",
+       150
+      ],
+      "expect": "2"
+     },
+     {
+      "call": "get",
+      "args": [
+       "a",
+       190
+      ],
+      "expect": ""
+     }
+    ]
+   },
+   {
+    "name": "Remove reports whether something was there",
+    "tier": "core",
+    "construct": [],
+    "steps": [
+     {
+      "call": "put",
+      "args": [
+       "a",
+       "1",
+       100,
+       0
+      ]
+     },
+     {
+      "call": "remove",
+      "args": [
+       "a",
+       1
+      ],
+      "expect": true
+     },
+     {
+      "call": "get",
+      "args": [
+       "a",
+       1
+      ],
+      "expect": ""
+     },
+     {
+      "call": "remove",
+      "args": [
+       "a",
+       1
+      ],
+      "expect": false
+     },
+     {
+      "call": "remove",
+      "args": [
+       "zz",
+       1
+      ],
+      "expect": false
+     }
+    ]
+   },
+   {
+    "name": "Count and keys only show live entries",
+    "tier": "core",
+    "construct": [],
+    "steps": [
+     {
+      "call": "put",
+      "args": [
+       "b",
+       "2",
+       100,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "a",
+       "1",
+       1000,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "c",
+       "3",
+       50,
+       0
+      ]
+     },
+     {
+      "call": "count",
+      "args": [
+       10
+      ],
+      "expect": 3
+     },
+     {
+      "call": "keys",
+      "args": [
+       10
+      ],
+      "expect": [
+       "a",
+       "b",
+       "c"
+      ]
+     },
+     {
+      "call": "count",
+      "args": [
+       60
+      ],
+      "expect": 2
+     },
+     {
+      "call": "keys",
+      "args": [
+       60
+      ],
+      "expect": [
+       "a",
+       "b"
+      ]
+     },
+     {
+      "call": "count",
+      "args": [
+       500
+      ],
+      "expect": 1
+     },
+     {
+      "call": "keys",
+      "args": [
+       500
+      ],
+      "expect": [
+       "a"
+      ]
+     }
+    ]
+   },
+   {
+    "name": "An expired key can be put again",
+    "tier": "extended",
+    "construct": [],
+    "steps": [
+     {
+      "call": "put",
+      "args": [
+       "a",
+       "old",
+       10,
+       0
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "a",
+       20
+      ],
+      "expect": ""
+     },
+     {
+      "call": "put",
+      "args": [
+       "a",
+       "new",
+       10,
+       30
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "a",
+       35
+      ],
+      "expect": "new"
+     }
+    ]
+   },
+   {
+    "name": "An expired key cannot be removed",
+    "tier": "extended",
+    "construct": [],
+    "steps": [
+     {
+      "call": "put",
+      "args": [
+       "a",
+       "1",
+       10,
+       0
+      ]
+     },
+     {
+      "call": "remove",
+      "args": [
+       "a",
+       50
+      ],
+      "expect": false
+     },
+     {
+      "call": "count",
+      "args": [
+       50
+      ],
+      "expect": 0
+     },
+     {
+      "call": "keys",
+      "args": [
+       50
+      ],
+      "expect": []
+     }
+    ]
+   },
+   {
+    "name": "Many keys",
+    "tier": "extended",
+    "construct": [],
+    "steps": [
+     {
+      "call": "put",
+      "args": [
+       "k00",
+       "0",
+       100,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k01",
+       "1",
+       101,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k02",
+       "2",
+       102,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k03",
+       "3",
+       103,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k04",
+       "4",
+       104,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k05",
+       "5",
+       105,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k06",
+       "6",
+       106,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k07",
+       "7",
+       107,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k08",
+       "8",
+       108,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k09",
+       "9",
+       109,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k10",
+       "10",
+       110,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k11",
+       "11",
+       111,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k12",
+       "12",
+       112,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k13",
+       "13",
+       113,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k14",
+       "14",
+       114,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k15",
+       "15",
+       115,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k16",
+       "16",
+       116,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k17",
+       "17",
+       117,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k18",
+       "18",
+       118,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k19",
+       "19",
+       119,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k20",
+       "20",
+       120,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k21",
+       "21",
+       121,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k22",
+       "22",
+       122,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k23",
+       "23",
+       123,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k24",
+       "24",
+       124,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k25",
+       "25",
+       125,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k26",
+       "26",
+       126,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k27",
+       "27",
+       127,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k28",
+       "28",
+       128,
+       0
+      ]
+     },
+     {
+      "call": "put",
+      "args": [
+       "k29",
+       "29",
+       129,
+       0
+      ]
+     },
+     {
+      "call": "count",
+      "args": [
+       100
+      ],
+      "expect": 29
+     },
+     {
+      "call": "count",
+      "args": [
+       128
+      ],
+      "expect": 1
+     },
+     {
+      "call": "keys",
+      "args": [
+       128
+      ],
+      "expect": [
+       "k29"
+      ]
+     },
+     {
+      "call": "get",
+      "args": [
+       "k29",
+       128
+      ],
+      "expect": "29"
+     },
+     {
+      "call": "get",
+      "args": [
+       "k29",
+       129
+      ],
+      "expect": ""
+     }
+    ]
+   }
+  ],
+  "stress": [],
+  "languages": [
+   "java",
+   "python",
+   "typescript"
+  ]
+ }
+}

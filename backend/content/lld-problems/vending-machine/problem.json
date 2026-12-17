@@ -1,0 +1,548 @@
+{
+ "id": "lld-vending-machine",
+ "title": "Vending Machine",
+ "difficulty": "easy",
+ "topics": [
+  "design_patterns",
+  "solid",
+  "clean_testing"
+ ],
+ "slug": "vending-machine",
+ "spec": {
+  "kind": "lld",
+  "className": "VendingMachine",
+  "constructorParams": [],
+  "methods": [
+   {
+    "name": "addItem",
+    "params": [
+     {
+      "name": "code",
+      "type": "string"
+     },
+     {
+      "name": "priceCents",
+      "type": "int"
+     },
+     {
+      "name": "quantity",
+      "type": "int"
+     }
+    ],
+    "returns": "void",
+    "doc": "stocks an item: adds the quantity to what is there and sets the price"
+   },
+   {
+    "name": "insert",
+    "params": [
+     {
+      "name": "cents",
+      "type": "int"
+     }
+    ],
+    "returns": "int",
+    "doc": "accepts a coin of 5, 10, 25 or 100 cents and returns the credit now in the machine; any other value is rejected, the credit is unchanged and -1 is returned"
+   },
+   {
+    "name": "select",
+    "params": [
+     {
+      "name": "code",
+      "type": "string"
+     }
+    ],
+    "returns": "string",
+    "doc": "DISPENSED (the price is taken from the credit and the stock drops by one), UNKNOWN_ITEM, SOLD_OUT, or INSERT_MORE when the credit is below the price; a refused selection changes nothing"
+   },
+   {
+    "name": "refund",
+    "params": [],
+    "returns": "int",
+    "doc": "returns all the credit and leaves the machine at zero"
+   },
+   {
+    "name": "credit",
+    "params": [],
+    "returns": "int",
+    "doc": "the credit now in the machine"
+   },
+   {
+    "name": "stock",
+    "params": [
+     {
+      "name": "code",
+      "type": "string"
+     }
+    ],
+    "returns": "int",
+    "doc": "how many are left, or -1 for an unknown item"
+   }
+  ],
+  "tests": [
+   {
+    "name": "Coins add up as credit",
+    "tier": "core",
+    "construct": [],
+    "steps": [
+     {
+      "call": "insert",
+      "args": [
+       25
+      ],
+      "expect": 25
+     },
+     {
+      "call": "insert",
+      "args": [
+       100
+      ],
+      "expect": 125
+     },
+     {
+      "call": "credit",
+      "args": [],
+      "expect": 125
+     }
+    ]
+   },
+   {
+    "name": "Other coin values are rejected",
+    "tier": "core",
+    "construct": [],
+    "steps": [
+     {
+      "call": "insert",
+      "args": [
+       25
+      ],
+      "expect": 25
+     },
+     {
+      "call": "insert",
+      "args": [
+       3
+      ],
+      "expect": -1
+     },
+     {
+      "call": "insert",
+      "args": [
+       0
+      ],
+      "expect": -1
+     },
+     {
+      "call": "insert",
+      "args": [
+       -5
+      ],
+      "expect": -1
+     },
+     {
+      "call": "credit",
+      "args": [],
+      "expect": 25
+     }
+    ]
+   },
+   {
+    "name": "A paid selection is dispensed",
+    "tier": "core",
+    "construct": [],
+    "steps": [
+     {
+      "call": "addItem",
+      "args": [
+       "A1",
+       75,
+       2
+      ]
+     },
+     {
+      "call": "insert",
+      "args": [
+       100
+      ],
+      "expect": 100
+     },
+     {
+      "call": "select",
+      "args": [
+       "A1"
+      ],
+      "expect": "DISPENSED"
+     },
+     {
+      "call": "credit",
+      "args": [],
+      "expect": 25
+     },
+     {
+      "call": "stock",
+      "args": [
+       "A1"
+      ],
+      "expect": 1
+     }
+    ]
+   },
+   {
+    "name": "Not enough credit asks for more",
+    "tier": "core",
+    "construct": [],
+    "steps": [
+     {
+      "call": "addItem",
+      "args": [
+       "A1",
+       75,
+       2
+      ]
+     },
+     {
+      "call": "insert",
+      "args": [
+       25
+      ],
+      "expect": 25
+     },
+     {
+      "call": "select",
+      "args": [
+       "A1"
+      ],
+      "expect": "INSERT_MORE"
+     },
+     {
+      "call": "credit",
+      "args": [],
+      "expect": 25
+     },
+     {
+      "call": "stock",
+      "args": [
+       "A1"
+      ],
+      "expect": 2
+     },
+     {
+      "call": "insert",
+      "args": [
+       25
+      ],
+      "expect": 50
+     },
+     {
+      "call": "insert",
+      "args": [
+       25
+      ],
+      "expect": 75
+     },
+     {
+      "call": "select",
+      "args": [
+       "A1"
+      ],
+      "expect": "DISPENSED"
+     },
+     {
+      "call": "credit",
+      "args": [],
+      "expect": 0
+     }
+    ]
+   },
+   {
+    "name": "Unknown and sold out items",
+    "tier": "core",
+    "construct": [],
+    "steps": [
+     {
+      "call": "addItem",
+      "args": [
+       "B2",
+       50,
+       1
+      ]
+     },
+     {
+      "call": "insert",
+      "args": [
+       100
+      ],
+      "expect": 100
+     },
+     {
+      "call": "select",
+      "args": [
+       "Z9"
+      ],
+      "expect": "UNKNOWN_ITEM"
+     },
+     {
+      "call": "select",
+      "args": [
+       "B2"
+      ],
+      "expect": "DISPENSED"
+     },
+     {
+      "call": "select",
+      "args": [
+       "B2"
+      ],
+      "expect": "SOLD_OUT"
+     },
+     {
+      "call": "credit",
+      "args": [],
+      "expect": 50
+     },
+     {
+      "call": "stock",
+      "args": [
+       "B2"
+      ],
+      "expect": 0
+     },
+     {
+      "call": "stock",
+      "args": [
+       "Z9"
+      ],
+      "expect": -1
+     }
+    ]
+   },
+   {
+    "name": "Refund returns the credit once",
+    "tier": "core",
+    "construct": [],
+    "steps": [
+     {
+      "call": "insert",
+      "args": [
+       100
+      ],
+      "expect": 100
+     },
+     {
+      "call": "insert",
+      "args": [
+       25
+      ],
+      "expect": 125
+     },
+     {
+      "call": "refund",
+      "args": [],
+      "expect": 125
+     },
+     {
+      "call": "credit",
+      "args": [],
+      "expect": 0
+     },
+     {
+      "call": "refund",
+      "args": [],
+      "expect": 0
+     }
+    ]
+   },
+   {
+    "name": "Restocking adds to the quantity and updates the price",
+    "tier": "extended",
+    "construct": [],
+    "steps": [
+     {
+      "call": "addItem",
+      "args": [
+       "A1",
+       75,
+       1
+      ]
+     },
+     {
+      "call": "addItem",
+      "args": [
+       "A1",
+       80,
+       2
+      ]
+     },
+     {
+      "call": "stock",
+      "args": [
+       "A1"
+      ],
+      "expect": 3
+     },
+     {
+      "call": "insert",
+      "args": [
+       100
+      ],
+      "expect": 100
+     },
+     {
+      "call": "select",
+      "args": [
+       "A1"
+      ],
+      "expect": "DISPENSED"
+     },
+     {
+      "call": "credit",
+      "args": [],
+      "expect": 20
+     }
+    ]
+   },
+   {
+    "name": "Sold out is reported before the credit is checked",
+    "tier": "extended",
+    "construct": [],
+    "steps": [
+     {
+      "call": "addItem",
+      "args": [
+       "A1",
+       75,
+       1
+      ]
+     },
+     {
+      "call": "insert",
+      "args": [
+       100
+      ],
+      "expect": 100
+     },
+     {
+      "call": "select",
+      "args": [
+       "A1"
+      ],
+      "expect": "DISPENSED"
+     },
+     {
+      "call": "refund",
+      "args": [],
+      "expect": 25
+     },
+     {
+      "call": "select",
+      "args": [
+       "A1"
+      ],
+      "expect": "SOLD_OUT"
+     },
+     {
+      "call": "insert",
+      "args": [
+       5
+      ],
+      "expect": 5
+     },
+     {
+      "call": "select",
+      "args": [
+       "A1"
+      ],
+      "expect": "SOLD_OUT"
+     }
+    ]
+   },
+   {
+    "name": "Credit carries over between purchases",
+    "tier": "extended",
+    "construct": [],
+    "steps": [
+     {
+      "call": "addItem",
+      "args": [
+       "A",
+       25,
+       5
+      ]
+     },
+     {
+      "call": "addItem",
+      "args": [
+       "B",
+       50,
+       5
+      ]
+     },
+     {
+      "call": "insert",
+      "args": [
+       100
+      ],
+      "expect": 100
+     },
+     {
+      "call": "insert",
+      "args": [
+       100
+      ],
+      "expect": 200
+     },
+     {
+      "call": "select",
+      "args": [
+       "A"
+      ],
+      "expect": "DISPENSED"
+     },
+     {
+      "call": "select",
+      "args": [
+       "B"
+      ],
+      "expect": "DISPENSED"
+     },
+     {
+      "call": "select",
+      "args": [
+       "B"
+      ],
+      "expect": "DISPENSED"
+     },
+     {
+      "call": "select",
+      "args": [
+       "B"
+      ],
+      "expect": "DISPENSED"
+     },
+     {
+      "call": "credit",
+      "args": [],
+      "expect": 25
+     },
+     {
+      "call": "select",
+      "args": [
+       "B"
+      ],
+      "expect": "INSERT_MORE"
+     },
+     {
+      "call": "refund",
+      "args": [],
+      "expect": 25
+     }
+    ]
+   }
+  ],
+  "stress": [],
+  "languages": [
+   "java",
+   "python",
+   "typescript"
+  ]
+ }
+}

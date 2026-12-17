@@ -17,6 +17,11 @@ export interface EditorSource {
   files(): Record<string, VirtualFile>
   activePath(): string | null
   cursorLine(): number | null
+  /**
+   * The class or sequence diagram text, for rounds that have a UML tab. `null` clears it. Leave
+   * the method out and the diagram is never part of the patch.
+   */
+  umlMermaid?(): string | null
 }
 
 export interface EditorSyncOptions {
@@ -85,6 +90,7 @@ export class EditorSync {
       activeFilePath: source.activePath(),
       cursorLine: source.cursorLine(),
     }
+    if (source.umlMermaid) patch.umlMermaid = source.umlMermaid()
     const deleted = [...this.deleted].filter((path) => !(path in files))
     if (deleted.length > 0) patch.deletedFiles = deleted
     return { patch, revision: this._revision }

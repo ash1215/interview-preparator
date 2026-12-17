@@ -4,6 +4,7 @@ import {
   CreateInterviewRequestSchema,
   EndInterviewRequestSchema,
   ListInterviewsQuerySchema,
+  LldRoundConfigSchema,
   type CreateInterviewRequest,
   type EndInterviewRequest,
   type EndInterviewResponse,
@@ -16,6 +17,7 @@ import { redactForClient, snapshotToState } from '../../context/snapshotMapper'
 import { toInterviewDto, toInterviewSummaryDto, toTurnDto } from '../../db/mappers'
 import { evaluationRowToScorecard } from '../../db/repositories/evaluationRepo'
 import { EndInterviewError } from '../../orchestrator/orchestrator'
+import { pickLldProblem } from '../../rounds/lldProblemBank'
 import { pickCuratedProblem } from '../../rounds/problemBank'
 import { initialPhaseId } from '../../rounds/registry'
 import { INTERVIEW_ID_PATTERN } from '../../storage/interviewFs'
@@ -61,6 +63,13 @@ export function interviewRoutes(deps: ApiDeps): Router {
       body.customPrompt === undefined
     ) {
       const picked = pickCuratedProblem(repos.problems.list({ roundType: 'dsa' }), body.config)
+      problemId = picked?.id ?? null
+    }
+    // A design round takes one from the design bank the same way; with none, the interviewer
+    // chooses a classic problem.
+    if (problemId === null && body.roundType === 'lld' && body.customPrompt === undefined) {
+      const config = LldRoundConfigSchema.parse(body.config)
+      const picked = pickLldProblem(repos.problems.list({ roundType: 'lld' }), config)
       problemId = picked?.id ?? null
     }
 

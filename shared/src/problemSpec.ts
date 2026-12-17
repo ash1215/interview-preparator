@@ -160,7 +160,7 @@ export const MAX_CUSTOM_INPUT_CHARS = 20_000
 
 /** `POST /interviews/:id/execute` body. */
 export const ExecuteRequestSchema = z.object({
-  runKind: z.enum(['custom_stdin', 'sample_tests', 'hidden_tests']),
+  runKind: z.enum(['custom_stdin', 'sample_tests', 'hidden_tests', 'concurrency_stress']),
   /**
    * Function problems: a JSON array of arguments, for example `[[2,7,11,15], 9]`.
    * Problems without a signature: text sent to the program's standard input.

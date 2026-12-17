@@ -41,7 +41,7 @@ function setup(
     config?: Partial<DsaRoundConfig>
     status?: 'active' | 'paused' | 'completed'
     withProblem?: boolean
-    roundType?: 'dsa' | 'lld'
+    roundType?: 'dsa' | 'lld' | 'hld'
     responder?: FakeResponder
     languages?: ConstructorParameters<typeof FakeCodeRunner>[2]
   } = {},
@@ -352,9 +352,15 @@ describe('ExecutionService: rules', () => {
     ).rejects.toMatchObject({ status: 404 })
   })
 
-  it('runs code in DSA rounds only', async () => {
-    const s = setup({ roundType: 'lld' })
+  it('runs code in DSA and design rounds only', async () => {
+    const s = setup({ roundType: 'hld' })
     await expect(run(s, { runKind: 'custom_stdin' })).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('does not run stress tests in a DSA round', async () => {
+    const s = setup()
+    await expect(run(s, { runKind: 'concurrency_stress' })).rejects.toMatchObject({ status: 400 })
+    expect(s.runner.calls).toHaveLength(0)
   })
 
   it('allows one run at a time per interview', async () => {

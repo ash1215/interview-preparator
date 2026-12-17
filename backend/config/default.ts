@@ -11,6 +11,7 @@ import { z } from 'zod'
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const DEFAULT_ENV_FILE = path.join(REPO_ROOT, '.env')
 export const DEFAULT_PROBLEMS_DIR = path.join(REPO_ROOT, 'backend', 'content', 'problems')
+export const DEFAULT_LLD_PROBLEMS_DIR = path.join(REPO_ROOT, 'backend', 'content', 'lld-problems')
 
 const port = z.coerce.number().int().min(1024, 'must be >= 1024').max(65535, 'must be <= 65535')
 
@@ -36,6 +37,7 @@ const EnvSchema = z
     IP_DATA_DIR: z.string().min(1).optional(),
     // Folder of problem folders to seed (default: the bundled bank, backend/content/problems).
     IP_PROBLEMS_DIR: z.string().min(1).optional(),
+    IP_LLD_PROBLEMS_DIR: z.string().min(1).optional(),
     IP_CLAUDE_BIN: z.string().min(1).default('claude'),
     IP_CURSOR_AGENT_BIN: z.string().min(1).default('cursor-agent'),
     // `local` runs candidate code in a child process of the backend: weaker isolation, opt-in only.
@@ -80,6 +82,7 @@ export interface Config {
   dataDir: string
   /** Folder of problem folders seeded into the database at startup. */
   problemsDir: string
+  lldProblemsDir: string
   claudeBin: string
   cursorAgentBin: string
   /** Which sandbox runs candidate code (DESIGN §8). */
@@ -168,6 +171,9 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
     problemsDir: env.IP_PROBLEMS_DIR
       ? path.resolve(expandHome(env.IP_PROBLEMS_DIR))
       : DEFAULT_PROBLEMS_DIR,
+    lldProblemsDir: env.IP_LLD_PROBLEMS_DIR
+      ? path.resolve(expandHome(env.IP_LLD_PROBLEMS_DIR))
+      : DEFAULT_LLD_PROBLEMS_DIR,
     claudeBin: env.IP_CLAUDE_BIN,
     cursorAgentBin: env.IP_CURSOR_AGENT_BIN,
     codeRunner: env.IP_CODE_RUNNER,

@@ -6,6 +6,7 @@
 import type { ExecutionResult, WorkspaceState } from '@ip/shared'
 import type { PhaseDefinition } from '../rounds/types'
 import { numberLines } from './diffEngine'
+import { MAX_WORKSPACE_CHARS, planFileViews, type FileView } from './fileViews'
 import type { PreviousSent } from './sentHistory'
 import { computeWorkspaceDelta, type WorkspaceDelta } from './workspaceDelta'
 import { attrs, escapeText } from './xml'
@@ -76,21 +77,42 @@ function workspaceLines(delta: WorkspaceDelta): string[] {
   if (!hasContent) return [`${open}/>`]
   out.push(`${open}>`)
 
+  const plan = planFileViews(delta)
+  if (delta.files.length > 1) {
+    out.push('    <file_tree>')
+    for (const file of delta.files) {
+      const tag = file.status === 'unchanged' ? 'UNCHANGED' : file.status.toUpperCase()
+      const active = file.path === delta.activeFilePath ? ' (open in editor)' : ''
+      out.push(escapeText(`      ${file.path} [${tag}] ${file.lineCount} lines${active}`))
+    }
+    out.push('    </file_tree>')
+  }
   for (const file of delta.files) {
+    const planned = plan.get(file.path) ?? { view: 'full' as FileView, signatures: null }
+    const isActive = file.path === delta.activeFilePath
     const fileAttrs = [
       ['path', file.path],
       ['language', file.language],
       ['status', file.status],
       ['lines', file.lineCount],
       ['since_turn', file.status === 'unchanged' ? file.sinceTurn : null],
+      ['view', planned.view === 'full' || planned.view === 'marker' ? null : planned.view],
     ] as const
-    if (file.status === 'unchanged' && file.compacted) {
+    if (planned.view === 'marker') {
       out.push(`    <file${attrs(fileAttrs)}/>`)
       continue
     }
     out.push(`    <file${attrs(fileAttrs)}>`)
-    if (file.diff) out.push(element('      ', 'diff', [], file.diff))
-    out.push(element('      ', 'current_numbered_code', [], numberLines(file.content)))
+    if (planned.view === 'signatures') {
+      out.push(element('      ', 'signatures', [], planned.signatures ?? ''))
+    } else {
+      if (file.diff) out.push(element('      ', 'diff', [], file.diff))
+      if (planned.view === 'full') {
+        // The open file is the one thing never dropped; a huge one keeps its start and end.
+        const code = isActive ? truncateMiddle(file.content, MAX_WORKSPACE_CHARS) : file.content
+        out.push(element('      ', 'current_numbered_code', [], numberLines(code)))
+      }
+    }
     out.push('    </file>')
   }
   for (const path of delta.deletedFiles) out.push(`    <deleted_file${attrs([['path', path]])}/>`)

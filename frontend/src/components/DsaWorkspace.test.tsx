@@ -32,6 +32,7 @@ function makeProblem(overrides: Partial<ProblemDto> = {}): ProblemDto {
     topics: ['arrays'],
     promptMarkdown: 'Find two numbers that add up to $t$.\n\n**Constraints**\n\n- `n <= 10^4`',
     starterFiles: STARTERS,
+    lld: null,
     tests: {
       params: [
         { name: 'nums', type: 'int[]' },

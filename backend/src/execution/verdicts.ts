@@ -13,6 +13,13 @@ export interface HarnessEvent {
   done?: boolean
   compileError?: string
   fatal?: string
+  /** LLD tests: the outcome of each step of one test (`r` the returned value, `e` what was thrown). */
+  steps?: { r?: string; e?: string }[]
+  /** LLD: the constructor of the facade class threw. */
+  ctorError?: string
+  /** LLD stress: whether the scenario held, and what broke when it did not. */
+  ok?: boolean
+  detail?: string
 }
 
 export interface ParsedHarnessOutput {
@@ -22,9 +29,9 @@ export interface ParsedHarnessOutput {
 }
 
 /** The longest expected/actual/error text kept for one test; a huge value helps nobody. */
-const MAX_VALUE_CHARS = 4000
+export const MAX_VALUE_CHARS = 4000
 
-function clip(text: string): string {
+export function clip(text: string): string {
   return text.length <= MAX_VALUE_CHARS
     ? text
     : `${text.slice(0, MAX_VALUE_CHARS)}... (${text.length - MAX_VALUE_CHARS} more characters)`
@@ -65,7 +72,7 @@ export function cleanSandboxText(text: string): string {
 }
 
 /** Drops the interpreter's own stack frames (`    at ...`), which say nothing about the candidate's code. */
-function withoutStackFrames(text: string): string {
+export function withoutStackFrames(text: string): string {
   const cut = text.search(/\n {4}at /)
   return cut === -1 ? text : text.slice(0, cut)
 }
@@ -74,9 +81,9 @@ export function truncateOutput(text: string, limit = MAX_OUTPUT_CHARS): string {
   return text.length <= limit ? text : `${text.slice(0, limit)}\n…[output truncated]`
 }
 
-const TRIMMED_COMPILE_CHARS = 8_000
+export const TRIMMED_COMPILE_CHARS = 8_000
 
-function compileFailure(
+export function compileFailure(
   raw: RawExecutionOutput,
   base: Pick<InterpretedRun, 'runKind' | 'runnerId' | 'language' | 'durationMs'>,
 ): InterpretedRun | null {
@@ -94,7 +101,7 @@ function compileFailure(
 }
 
 /** Why the program ended without finishing, or `null` when it ran to the end. */
-function abnormalEnd(run: RunOutcome, timeLimitMs: number): string | null {
+export function abnormalEnd(run: RunOutcome, timeLimitMs: number): string | null {
   if (run.timedOut) return `Time limit exceeded (${timeLimitMs} ms).`
   if (run.oomKilled) return 'The program was stopped: memory limit exceeded.'
   if (run.outputLimitExceeded) return 'The program was stopped: it printed too much output.'

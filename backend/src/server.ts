@@ -4,6 +4,7 @@ import { createBackend } from './backend'
 import { openDatabase, type DatabaseHandle } from './db/client'
 import { createLogger } from './logger'
 import { createRepositories } from './db/repositories'
+import { seedLldProblemBank } from './rounds/lldProblemBank'
 import { seedProblemBank } from './rounds/problemBank'
 
 const config = getConfig()
@@ -25,6 +26,7 @@ function openAppDatabase(): DatabaseHandle {
 
 const database = openAppDatabase()
 seedProblemBank(createRepositories({ db: database.db }), config.problemsDir, log)
+seedLldProblemBank(createRepositories({ db: database.db }), config.lldProblemsDir, log)
 const backend = createBackend({ config, database, log })
 
 backend.server.on('error', (err: NodeJS.ErrnoException) => {

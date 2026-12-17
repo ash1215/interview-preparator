@@ -7,10 +7,15 @@
 import {
   DsaRoundConfigSchema,
   FunctionProblemSpecSchema,
+  LldProblemSpecSchema,
+  LldRoundConfigSchema,
   checkValue,
+  hasLldStress,
+  hasLldTests,
   type ExecuteRequest,
   type ExecutionResult,
   type FunctionProblemSpec,
+  type LldProblemSpec,
   type SupportedLanguage,
   type VirtualFile,
 } from '@ip/shared'
@@ -19,6 +24,7 @@ import { executionRowToResult } from '../context/snapshotMapper'
 import { WorkspacePatchError } from '../context/workspaceMerge'
 import type { LiveWorkspaceCache } from '../context/liveWorkspaceCache'
 import type { Repositories } from '../db/repositories'
+import type { InterviewRow } from '../db/schema'
 import type { Logger } from '../logger'
 import { customCase, testCases, type SpecCase } from './cases'
 import {
@@ -27,6 +33,9 @@ import {
   HarnessError,
   newDelimiter as defaultDelimiter,
 } from './harness'
+import { buildLldHarness } from './lld/harness'
+import { interpretLldStress, interpretLldTests } from './lld/interpret'
+import { lldLimits } from './lld/run'
 import type { CodeRunnerRegistry } from './registry'
 import {
   DEFAULT_LIMITS,
@@ -68,14 +77,18 @@ export class ExecutionService {
     request: ExecuteRequest,
     signal?: AbortSignal,
   ): Promise<ExecutionResult> {
-    const { repos, workspaces, runners, log } = this.deps
+    const { repos, workspaces, runners } = this.deps
     const interview = repos.interviews.getById(interviewId)
     if (!interview) throw notFound('Interview not found')
     if (interview.status !== 'active') {
       throw new ApiError(409, 'INTERVIEW_NOT_ACTIVE', `The interview is ${interview.status}`)
     }
+    if (interview.roundType === 'lld') return this.executeLld(interview, request, signal)
     if (interview.roundType !== 'dsa') {
-      throw badRequest('Running code is available in DSA rounds only')
+      throw badRequest('Running code is available in DSA and LLD rounds only')
+    }
+    if (request.runKind === 'concurrency_stress') {
+      throw badRequest('Stress runs are part of low-level design rounds')
     }
     const config = DsaRoundConfigSchema.parse(interview.config)
     if (config.executionMode === 'dry_run_no_exec') {
@@ -98,14 +111,7 @@ export class ExecutionService {
     if (this.running.has(interviewId)) throw conflict('A run is already in progress')
     this.running.add(interviewId)
     try {
-      if (request.patch) {
-        try {
-          workspaces.applyPatch(interviewId, request.patch)
-        } catch (err) {
-          if (err instanceof WorkspacePatchError) throw badRequest(err.message)
-          throw err
-        }
-      }
+      this.applyPatch(interviewId, request)
       const state = workspaces.get(interviewId)
       const spec = this.specFor(interview.problemId)
       if (request.runKind !== 'custom_stdin' && !spec) {
@@ -123,42 +129,191 @@ export class ExecutionService {
         ? this.prepareFunctionRun(spec, language, request, state.files)
         : this.prepareScriptRun(language, request, state.files, state.activeFilePath)
 
-      const raw = await this.runInSandbox(
-        runner.id,
-        runner.run.bind(runner),
-        prepared.request,
-        signal,
-      )
-      const interpreted = prepared.interpret(raw)
-      const stored = repos.executions.create({
-        interviewId,
-        runKind: interpreted.runKind,
-        runnerId: interpreted.runnerId,
-        language: interpreted.language,
-        verdict: interpreted.verdict,
-        stdout: interpreted.stdout,
-        stderr: interpreted.stderr,
-        compileOutput: interpreted.compileOutput ?? null,
-        testResults: interpreted.testResults ?? null,
-        durationMs: interpreted.durationMs,
-      })
-      const result = executionRowToResult(stored)
-      if (!result) throw new Error('a stored execution failed validation')
-      workspaces.setLatestExecution(interviewId, result)
-      log.info(
-        {
-          interviewId,
-          runKind: result.runKind,
-          language,
-          verdict: result.verdict,
-          ms: result.durationMs,
-        },
-        'code run finished',
-      )
-      return result
+      return await this.runAndStore(interviewId, prepared, language, signal)
     } finally {
       this.running.delete(interviewId)
     }
+  }
+
+  /** Applies the editor's text to the workspace before a run (a bad patch is the caller's fault). */
+  private applyPatch(interviewId: string, request: ExecuteRequest): void {
+    if (!request.patch) return
+    try {
+      this.deps.workspaces.applyPatch(interviewId, request.patch)
+    } catch (err) {
+      if (err instanceof WorkspacePatchError) throw badRequest(err.message)
+      throw err
+    }
+  }
+
+  /** Runs what was prepared in the sandbox, stores the result and makes it the latest one. */
+  private async runAndStore(
+    interviewId: string,
+    prepared: { request: ExecutionRequest; interpret: (raw: RawExecutionOutput) => InterpretedRun },
+    language: SupportedLanguage,
+    signal?: AbortSignal,
+  ): Promise<ExecutionResult> {
+    const { repos, workspaces, runners, log } = this.deps
+    const runner = runners.default
+    const raw = await this.runInSandbox(
+      runner.id,
+      runner.run.bind(runner),
+      prepared.request,
+      signal,
+    )
+    const interpreted = prepared.interpret(raw)
+    const stored = repos.executions.create({
+      interviewId,
+      runKind: interpreted.runKind,
+      runnerId: interpreted.runnerId,
+      language: interpreted.language,
+      verdict: interpreted.verdict,
+      stdout: interpreted.stdout,
+      stderr: interpreted.stderr,
+      compileOutput: interpreted.compileOutput ?? null,
+      testResults: interpreted.testResults ?? null,
+      durationMs: interpreted.durationMs,
+    })
+    const result = executionRowToResult(stored)
+    if (!result) throw new Error('a stored execution failed validation')
+    workspaces.setLatestExecution(interviewId, result)
+    log.info(
+      {
+        interviewId,
+        runKind: result.runKind,
+        language,
+        verdict: result.verdict,
+        ms: result.durationMs,
+      },
+      'code run finished',
+    )
+    return result
+  }
+
+  /**
+   * A low-level design round: the candidate's own program (Run), the facade tests (Run tests) and
+   * the concurrency stress scenarios. `codeExpectation` and `concurrencyMode` decide which of
+   * these exist (PLAN P8.4).
+   */
+  private async executeLld(
+    interview: InterviewRow,
+    request: ExecuteRequest,
+    signal?: AbortSignal,
+  ): Promise<ExecutionResult> {
+    const { workspaces, runners } = this.deps
+    const interviewId = interview.id
+    const config = LldRoundConfigSchema.parse(interview.config)
+    if (config.codeExpectation === 'interfaces_and_pseudocode') {
+      throw new ApiError(409, 'EXECUTION_DISABLED', 'Running code is turned off in this round')
+    }
+    if (request.runKind === 'hidden_tests') {
+      throw badRequest('Every test of a design problem is visible. Use "Run tests".')
+    }
+    if (
+      request.runKind === 'concurrency_stress' &&
+      config.concurrencyMode !== 'executable_stress_test'
+    ) {
+      throw new ApiError(409, 'EXECUTION_DISABLED', 'Stress runs are turned off for this interview')
+    }
+
+    const language = request.language ?? config.language
+    const runner = runners.default
+    if (!runner.supportsLanguage(language)) {
+      throw new ApiError(
+        422,
+        'UNSUPPORTED_LANGUAGE',
+        `The "${runner.id}" code runner cannot run ${language}`,
+      )
+    }
+    if (this.running.has(interviewId)) throw conflict('A run is already in progress')
+    this.running.add(interviewId)
+    try {
+      this.applyPatch(interviewId, request)
+      const state = workspaces.get(interviewId)
+      if (request.runKind === 'custom_stdin') {
+        const prepared = this.prepareScriptRun(language, request, state.files, state.activeFilePath)
+        return await this.runAndStore(interviewId, prepared, language, signal)
+      }
+
+      const spec = this.lldSpecFor(interview.problemId)
+      if (!spec) throw badRequest('This problem has no tests. Use Run instead.')
+      if (!hasLldTests(language) || !spec.languages.includes(language)) {
+        throw new ApiError(
+          422,
+          'UNSUPPORTED_LANGUAGE',
+          `Tests are not available for ${language} yet. Use Java, Python or TypeScript, or run your own program.`,
+        )
+      }
+      const stress = request.runKind === 'concurrency_stress'
+      if (stress && spec.stress.length === 0) {
+        throw badRequest('This problem has no stress scenarios.')
+      }
+      if (stress && !hasLldStress(language)) {
+        throw new ApiError(
+          422,
+          'UNSUPPORTED_LANGUAGE',
+          'Stress runs need real threads: use Java or Python.',
+        )
+      }
+
+      const delimiter = (this.deps.newDelimiter ?? defaultDelimiter)()
+      const tiers =
+        config.codeExpectation === 'full_runnable'
+          ? (['core', 'extended'] as const)
+          : (['core'] as const)
+      let built
+      try {
+        built = buildLldHarness({
+          spec,
+          language,
+          mode: stress ? 'stress' : 'tests',
+          files: state.files,
+          tiers,
+          delimiter,
+        })
+      } catch (err) {
+        if (err instanceof HarnessError) throw badRequest(err.message)
+        throw err
+      }
+      const limits = lldLimits(language, stress ? 'stress' : 'tests')
+      const common = {
+        runnerId: runner.id,
+        language,
+        delimiter,
+        runTimeoutMs: limits.runTimeoutMs,
+      }
+      return await this.runAndStore(
+        interviewId,
+        {
+          request: { language, files: built.files, ...limits },
+          interpret: (raw) =>
+            stress
+              ? interpretLldStress({
+                  ...common,
+                  raw,
+                  runKind: 'concurrency_stress',
+                  scenarios: built.scenarios,
+                })
+              : interpretLldTests({ ...common, raw, runKind: 'sample_tests', tests: built.tests }),
+        },
+        language,
+        signal,
+      )
+    } finally {
+      this.running.delete(interviewId)
+    }
+  }
+
+  private lldSpecFor(problemId: string | null): LldProblemSpec | null {
+    if (!problemId) return null
+    const problem = this.deps.repos.problems.getById(problemId)
+    if (!problem?.testHarness) return null
+    const parsed = LldProblemSpecSchema.safeParse(problem.testHarness)
+    if (!parsed.success) {
+      this.deps.log.error({ problemId }, 'problem has an invalid test harness')
+      return null
+    }
+    return parsed.data
   }
 
   private specFor(problemId: string | null): FunctionProblemSpec | null {

@@ -3,6 +3,7 @@ import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { InterviewChatPanel } from '../components/InterviewChatPanel'
 import { Link } from '../components/Link'
 import { DsaWorkspace, type IdeDeps } from '../components/DsaWorkspace'
+import { LldWorkspace } from '../components/LldWorkspace'
 import { WorkspacePlaceholder } from '../components/WorkspacePlaceholder'
 import { roundLabel } from '../lib/format'
 import { useInterviewSession, type SessionDeps } from '../hooks/useInterviewSession'
@@ -76,6 +77,8 @@ export function InterviewPage({
   }
 
   const isDsa = interview?.roundType === 'dsa'
+  const isLld = interview?.roundType === 'lld'
+  const hasEditor = isDsa || isLld
 
   return (
     <div className="interview">
@@ -83,11 +86,21 @@ export function InterviewPage({
       <PanelGroup
         direction="horizontal"
         className="interview__panels"
-        autoSaveId={isDsa ? 'interview-layout-dsa' : 'interview-layout'}
+        autoSaveId={
+          isDsa ? 'interview-layout-dsa' : isLld ? 'interview-layout-lld' : 'interview-layout'
+        }
       >
-        <Panel defaultSize={isDsa ? 68 : 55} minSize={25}>
+        <Panel defaultSize={hasEditor ? 68 : 55} minSize={25}>
           {isDsa && interview ? (
             <DsaWorkspace
+              key={interviewId}
+              interview={interview}
+              controls={session}
+              api={deps?.api}
+              ide={ide}
+            />
+          ) : isLld && interview ? (
+            <LldWorkspace
               key={interviewId}
               interview={interview}
               controls={session}
@@ -99,7 +112,7 @@ export function InterviewPage({
           )}
         </Panel>
         <PanelResizeHandle className="resize-handle" />
-        <Panel defaultSize={isDsa ? 32 : 45} minSize={20}>
+        <Panel defaultSize={hasEditor ? 32 : 45} minSize={20}>
           <InterviewChatPanel controls={session} />
         </Panel>
       </PanelGroup>

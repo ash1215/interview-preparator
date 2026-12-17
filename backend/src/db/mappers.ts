@@ -3,10 +3,13 @@
 import {
   DifficultySchema,
   FunctionProblemSpecSchema,
+  LldProblemSpecSchema,
   RoundTypeSchema,
+  hasLldStress,
   type InterviewDto,
   type InterviewSummaryDto,
   type ProblemDto,
+  type ProblemLldInfo,
   type ProblemTestsInfo,
   type TurnDto,
 } from '@ip/shared'
@@ -70,6 +73,7 @@ export function toProblemDto(row: ProblemRow): ProblemDto {
     promptMarkdown: row.promptMarkdown,
     starterFiles: row.starterFiles,
     tests: toTestsInfo(row.testHarness),
+    lld: toLldInfo(row.testHarness),
   }
 }
 
@@ -84,5 +88,24 @@ function toTestsInfo(harness: unknown): ProblemTestsInfo | null {
     sampleCount: spec.samples.length,
     hasHiddenTests: spec.hidden.length > 0,
     languages: [...HARNESS_LANGUAGES],
+  }
+}
+
+function toLldInfo(harness: unknown): ProblemLldInfo | null {
+  const parsed = LldProblemSpecSchema.safeParse(harness)
+  if (!parsed.success) return null
+  const spec = parsed.data
+  return {
+    className: spec.className,
+    methods: spec.methods.map((m) => ({
+      name: m.name,
+      params: m.params.map((p) => ({ name: p.name, type: p.type })),
+      returns: m.returns,
+    })),
+    languages: [...spec.languages],
+    stressLanguages: spec.stress.length > 0 ? spec.languages.filter(hasLldStress) : [],
+    testCount: spec.tests.length,
+    coreTestCount: spec.tests.filter((t) => t.tier === 'core').length,
+    stressCount: spec.stress.length,
   }
 }

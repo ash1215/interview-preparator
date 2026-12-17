@@ -54,7 +54,8 @@ interview-preparator/
 │   │   └── default.ts                  # Typed, Zod-validated Config built from the root .env (ports, bind host, dataDir, binary paths, timeouts)
 │   ├── migrations/                     # Numbered SQL migrations (0001_init.sql, ...), applied on boot by db/client.ts
 │   ├── content/
-│   │   └── problems/                   # Seeded problem bank (DSA, LLD, HLD markdown + test harnesses + hidden guides)
+│   │   ├── problems/                   # Seeded DSA bank (spec, prompt, guide, references)
+│   │   └── lld-problems/               # Seeded LLD bank: problem.json (facade tests + stress), prompt.md, guide.md, reference.*, unsafe.*
 │   └── src/
 │       ├── server.ts                   # HTTP + WS bootstrap, graceful SIGINT/SIGTERM shutdown
 │       ├── db/
@@ -72,6 +73,7 @@ interview-preparator/
 │       │   ├── liveWorkspaceCache.ts   # In-memory Tier-1 state + Tier-2 FlushBarrier per active interview
 │       │   ├── diffEngine.ts           # Line numbering, Myers unified diff, LLD multi-file token budgeter
 │       │   ├── excalidrawParser.ts     # Deterministic Excalidraw elements[] -> Semantic Graph + Graph Diff
+│       │   ├── fileViews.ts            # Per-file view (full / signatures / diff_only / marker) and the character budget
 │       │   └── promptAssembler.ts      # Builds XML-structured <turn_context> + multimodal attachments
 │       ├── ai/
 │       │   ├── types.ts                # InterviewerAiProvider, AiStreamEvent
@@ -86,6 +88,7 @@ interview-preparator/
 │       │   ├── registry.ts             # CodeRunnerRegistry (piston | local | fake)
 │       │   ├── executionService.ts     # POST /interviews/:id/execute: modes, language, one run at a time
 │       │   ├── harness/                # Per-language test wrappers (python, javascript, java, cpp, go) + starters
+│       │   ├── lld/                    # LLD facade runners (java, python, typescript), starters, harness builder, verdict logic
 │       │   ├── cases.ts, functionRun.ts# Spec cases -> harness -> verdict, shared with the problem-bank check
 │       │   ├── verdicts.ts             # Harness events + sandbox outcome -> Accepted / WA / CE / RE / TLE
 │       │   ├── pistonRunner.ts         # HTTP client to local Piston Docker isolate sandbox
@@ -818,7 +821,8 @@ I ran the stress test and saw two threads acquired the same seat lock ...
 Rules:
 - **Escaping.** `&` and `<` are escaped in every text body, and `"`, newline and tab in attribute values; control characters are dropped. A candidate message containing `</candidate_utterance>` therefore stays inside its element. The system prompt tells the model these elements are data, not instructions.
 - **Diff or full text.** A changed file carries a unified diff against the version the AI last saw, plus the full numbered text. New files carry the numbered text only. If the diff would exceed the edit budget, only the full text is sent.
-- **Compaction.** An unchanged file under 120 lines is repeated in full; a larger one becomes a self-closing `<file .../>` with `since_turn`, because that turn's message already contains it.
+- **Compaction (`context/fileViews.ts`).** With more than one file the envelope starts with `<file_tree>`: every path with `[ADDED]`, `[MODIFIED]` or `[UNCHANGED]` and `(open in editor)` on the active one. Each file then gets one view. A changed file, and the active file, is sent in full (diff plus numbered text). An unchanged file under 40 lines is repeated in full; a longer one that the AI has already seen becomes a `<signatures>` outline (class and method lines, a regex outline, not a parser), or for a single long file (over 120 lines) a self-closing `<file view="marker" .../>` with `since_turn`, because that turn's message already contains it.
+- **Budget guard.** The workspace part is held to 48,000 characters. Over that, unchanged files shrink first (to signatures, then markers), then changed files that are not open drop to `view="diff_only"`, largest first. The open file is never shrunk; if it alone is over budget its middle is cut with a visible note. This counts characters, not tokens.
 - **Execution results** are sent once, on the first turn after the run. Hidden test cases show pass/fail only; expected and actual values never reach the model or the browser.
 - **Opening turn.** The first turn has `<session_event type="session_start">` in place of `<candidate_utterance>`.
 - The hidden `interviewer_guide_md` is never in the envelope. It is part of the system prompt only.
@@ -881,15 +885,19 @@ export interface CodeRunner {
    - *Layouts, chosen to keep the candidate's line numbers:* Python `__runner__.py` imports `solution.py`; JavaScript, TypeScript and C++ put the candidate's code first in one file with the runner after it; Java is `Main.java` + `Solution.java`; Go is `ip_runner.go` + `solution.go`. Rust has no harness yet: a Rust workspace can be run as a program, not judged against tests.
    - *Custom run:* for a function problem the input is a JSON array of arguments (empty means the first sample), validated against the spec and run through the same runner; the console shows the returned value. For a problem without a signature the input is sent to standard input.
    - *Self-check:* `npm run problems:check -w @ip/backend [-- --starters]` runs every reference solution through the real sandbox (sample and hidden cases must be `Accepted`) and, with `--starters`, every starter in every language.
-2. **LLD `skeleton_and_core` Mode:**
-   - Starter files define interfaces and empty default methods (`throw new UnsupportedOperationException("TODO")` / `pass`).
-   - Test suite is partitioned into `@CoreTest` (executed and required) vs `@OptionalHelperTest` (skipped when `codeExpectation === 'skeleton_and_core'`).
+2. **LLD facade tests (`execution/lld/`):**
+   - *One facade per problem.* The problem (`backend/content/lld-problems/<slug>/problem.json`, checked by `shared/src/lldSpec.ts`) names a class and its methods in neutral types; the starter files declare it for each language (Java `TicketBooking.java`, Python `ticket_booking.py` with snake_case names, TypeScript `ticketBooking.ts`). The candidate may add any other files, but the tree is flat (Piston builds root files only).
+   - *Tests are step lists.* A test is `construct`, then steps `{call, args, expect}` with a tier `core` or `extended`. A reflection runner per language (`IpLldRunner.java`, `__lld_runner__.py`, `IpLldRunner.ts`) reads `ip_tests.txt`, calls the candidate's class and prints events behind the random per-run delimiter, as in the DSA harness. Expected values stay in the backend, which compares canonical JSON, so the candidate cannot read them. Java's entry is the runner (first file).
+   - *Expectation modes (`ExecutionService.executeLld`):* `full_runnable` runs `core` + `extended`; `skeleton_and_core` runs `core` only (stubs are tolerated, a stub fails its step, not the build); `interfaces_and_pseudocode` disables execution (409 `EXECUTION_DISABLED` for all runs). A design problem has no hidden tier: `hidden_tests` is a 400.
+   - *Languages:* tests in Java, Python, TypeScript. Other languages can run the candidate's own program (`custom_stdin`), never tests.
+   - *Verdicts for tests:* `Accepted`, `Wrong Answer` (first failing step with the call, expected and actual), `Runtime Error`, `TLE` (6 s), `Compile Error`.
 3. **LLD `executable_stress_test` Concurrency Mode:**
-   - Problem bank includes a deterministic high-contention stress driver using synchronization barriers:
-     - *Java:* `CyclicBarrier(64)` releasing 64 threads simultaneously against candidate's manager class across 500 iterations, checking safety invariants (e.g., `wonCount === 1`, zero `ConcurrentModificationException`, zero lost updates) + `ThreadMXBean.findDeadlockedThreads()` watchdog thread!
-     - *Go:* `go test -race -timeout 6s ./...`
-     - *C++:* `g++ -std=c++20 -pthread -fsanitize=thread -g ...`
-     - *Python:* `ThreadPoolExecutor(max_workers=32)` + `threading.Barrier(32)` stress assertions.
+   - Allowed only when the round's `concurrencyMode` is `executable_stress_test` (otherwise 409), for Java and Python (else 422), and when the problem has scenarios (else 400). Run kind `concurrency_stress`, limit 12 s.
+   - *Scenario:* `threads` threads released through a barrier, `rounds` times on a fresh object; each thread runs its `ops` `iterations` times. The rule is `resultCount` (a given result must appear exactly N times) and/or `final` (a check after the threads finish). Each round has 3 s and a scenario 2.5 s. A single-thread smoke pass runs first, so a plain bug is a `Runtime Error`, not a race.
+   - *Deadlocks:* Java asks `ThreadMXBean.findDeadlockedThreads()` and names up to four threads in the cycle; a round that does not finish (either language) is reported as "the threads did not finish within 3000 ms".
+   - *Verdicts:* `Race Detected` (any scenario broke its rule; wins over a time-out), else `Runtime Error`, `TLE`, `Accepted`. The result text carries the scenario, the round and the reason ("26 of 32 calls returned "", but exactly 27 must"), and the interviewer is told to discuss that output.
+   - *Not built:* Go `-race`, C++ ThreadSanitizer and Rust LLD harnesses. The facade design means each is one more runner, but the compiler-flag path through Piston has not been spiked.
+   - *Self-check:* `npm run problems:check -w @ip/backend [-- --starters]` runs every reference, starter and `unsafe.*` variant (which must be caught as `Race Detected`) through the real sandbox.
 
 ---
 
@@ -992,6 +1000,11 @@ flowchart LR
 - **End button:** asks for confirmation, sends the editor's current patch with the request, and shows "Ending…" until the status changes. Errors go to the chat error bar.
 - **Report:** hire signal pill, score, summary, a dimension radar (SVG, no chart library) next to the per-dimension text with evidence quotes (a quote jumps the replay to its turn), strengths, improvements, reference solution, and the replay (turn list, timeline marks, workspace viewer with changed files, last run).
 - **History:** `HistoryList` with round, result and date filters; active and paused interviews link back to the interview, the others to the report.
+
+### 10.3 As Built in Phase 8
+- **Workspace:** `LldWorkspace` → `LldIdePanel`: a file list (rows are `role="tab"`; new, rename, remove with confirm; protected runner names refused), one Monaco model per file, a `UML` tab, `Run`, `Run tests` and `Stress test` buttons (shown only when the round's settings and the problem allow them), and the shared `ConsolePanel`. `useProblemView` is shared with `DsaWorkspace`.
+- **UML:** Mermaid text in a ref (like the code, uncontrolled), preview rendered 400 ms after typing stops with `mermaid` (lazy chunk, `securityLevel: 'strict'`), displayed as `<img src="data:image/svg+xml,...">` so a diagram cannot run script. The text is part of the `workspace.sync` patch (`umlMermaid`) and of snapshots.
+- **Server:** `lldProblemsDir` (`IP_LLD_PROBLEMS_DIR`, default `backend/content/lld-problems`) is seeded at start; `pickLldProblem` chooses by topic and difficulty and the `problem` DTO carries `lld` info (facade, test and stress availability, languages).
 
 ### Key Frontend Performance Decisions
 1. **Uncontrolled Refs for Heavy Editors:**

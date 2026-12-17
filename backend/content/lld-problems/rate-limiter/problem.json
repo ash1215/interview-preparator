@@ -1,0 +1,1012 @@
+{
+ "id": "lld-rate-limiter",
+ "title": "Rate Limiter",
+ "difficulty": "medium",
+ "topics": [
+  "concurrency",
+  "design_patterns",
+  "in_memory_indexing"
+ ],
+ "slug": "rate-limiter",
+ "spec": {
+  "kind": "lld",
+  "className": "RateLimiter",
+  "constructorParams": [
+   {
+    "name": "limit",
+    "type": "int"
+   },
+   {
+    "name": "windowMs",
+    "type": "int"
+   }
+  ],
+  "methods": [
+   {
+    "name": "allow",
+    "params": [
+     {
+      "name": "client",
+      "type": "string"
+     },
+     {
+      "name": "nowMs",
+      "type": "int"
+     }
+    ],
+    "returns": "bool",
+    "doc": "true when this client has made fewer than `limit` allowed requests in the last `windowMs` milliseconds (a request at time t counts while now - t < windowMs); an allowed request is recorded, a refused one is not"
+   },
+   {
+    "name": "remaining",
+    "params": [
+     {
+      "name": "client",
+      "type": "string"
+     },
+     {
+      "name": "nowMs",
+      "type": "int"
+     }
+    ],
+    "returns": "int",
+    "doc": "how many more requests this client may make right now"
+   },
+   {
+    "name": "reset",
+    "params": [
+     {
+      "name": "client",
+      "type": "string"
+     }
+    ],
+    "returns": "void",
+    "doc": "forgets everything about this client"
+   }
+  ],
+  "tests": [
+   {
+    "name": "Allows up to the limit, then refuses",
+    "tier": "core",
+    "construct": [
+     3,
+     1000
+    ],
+    "steps": [
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       0
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       10
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       20
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       30
+      ],
+      "expect": false
+     }
+    ]
+   },
+   {
+    "name": "Clients are counted separately",
+    "tier": "core",
+    "construct": [
+     1,
+     1000
+    ],
+    "steps": [
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       0
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "b",
+       0
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       1
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "b",
+       1
+      ],
+      "expect": false
+     }
+    ]
+   },
+   {
+    "name": "The window slides",
+    "tier": "core",
+    "construct": [
+     2,
+     1000
+    ],
+    "steps": [
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       0
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       500
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       999
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       1000
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       1100
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       1500
+      ],
+      "expect": true
+     }
+    ]
+   },
+   {
+    "name": "Remaining counts down",
+    "tier": "core",
+    "construct": [
+     3,
+     1000
+    ],
+    "steps": [
+     {
+      "call": "remaining",
+      "args": [
+       "a",
+       0
+      ],
+      "expect": 3
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       0
+      ],
+      "expect": true
+     },
+     {
+      "call": "remaining",
+      "args": [
+       "a",
+       1
+      ],
+      "expect": 2
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       2
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       3
+      ],
+      "expect": true
+     },
+     {
+      "call": "remaining",
+      "args": [
+       "a",
+       4
+      ],
+      "expect": 0
+     }
+    ]
+   },
+   {
+    "name": "Reset forgets a client",
+    "tier": "core",
+    "construct": [
+     1,
+     1000
+    ],
+    "steps": [
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       0
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       1
+      ],
+      "expect": false
+     },
+     {
+      "call": "reset",
+      "args": [
+       "a"
+      ]
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       2
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "b",
+       2
+      ],
+      "expect": true
+     }
+    ]
+   },
+   {
+    "name": "Refused requests do not use up the window",
+    "tier": "extended",
+    "construct": [
+     1,
+     1000
+    ],
+    "steps": [
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       0
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       500
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       900
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       1000
+      ],
+      "expect": true
+     }
+    ]
+   },
+   {
+    "name": "Remaining recovers as the window slides",
+    "tier": "extended",
+    "construct": [
+     2,
+     100
+    ],
+    "steps": [
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       0
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       50
+      ],
+      "expect": true
+     },
+     {
+      "call": "remaining",
+      "args": [
+       "a",
+       99
+      ],
+      "expect": 0
+     },
+     {
+      "call": "remaining",
+      "args": [
+       "a",
+       100
+      ],
+      "expect": 1
+     },
+     {
+      "call": "remaining",
+      "args": [
+       "a",
+       150
+      ],
+      "expect": 2
+     }
+    ]
+   },
+   {
+    "name": "A limit of zero refuses everything",
+    "tier": "extended",
+    "construct": [
+     0,
+     1000
+    ],
+    "steps": [
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       0
+      ],
+      "expect": false
+     },
+     {
+      "call": "remaining",
+      "args": [
+       "a",
+       0
+      ],
+      "expect": 0
+     }
+    ]
+   },
+   {
+    "name": "Many clients do not disturb each other",
+    "tier": "extended",
+    "construct": [
+     2,
+     1000
+    ],
+    "steps": [
+     {
+      "call": "allow",
+      "args": [
+       "c0",
+       0
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c1",
+       1
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c2",
+       2
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c3",
+       3
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c4",
+       4
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c5",
+       5
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c6",
+       6
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c7",
+       7
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c8",
+       8
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c9",
+       9
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c10",
+       10
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c11",
+       11
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c12",
+       12
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c13",
+       13
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c14",
+       14
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c15",
+       15
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c16",
+       16
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c17",
+       17
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c18",
+       18
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c19",
+       19
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c0",
+       100
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c1",
+       101
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c2",
+       102
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c3",
+       103
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c4",
+       104
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c5",
+       105
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c6",
+       106
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c7",
+       107
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c8",
+       108
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c9",
+       109
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c10",
+       110
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c11",
+       111
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c12",
+       112
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c13",
+       113
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c14",
+       114
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c15",
+       115
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c16",
+       116
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c17",
+       117
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c18",
+       118
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c19",
+       119
+      ],
+      "expect": true
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c0",
+       200
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c1",
+       201
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c2",
+       202
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c3",
+       203
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c4",
+       204
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c5",
+       205
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c6",
+       206
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c7",
+       207
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c8",
+       208
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c9",
+       209
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c10",
+       210
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c11",
+       211
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c12",
+       212
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c13",
+       213
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c14",
+       214
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c15",
+       215
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c16",
+       216
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c17",
+       217
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c18",
+       218
+      ],
+      "expect": false
+     },
+     {
+      "call": "allow",
+      "args": [
+       "c19",
+       219
+      ],
+      "expect": false
+     }
+    ]
+   }
+  ],
+  "stress": [
+   {
+    "name": "A burst from one client",
+    "construct": [
+     5,
+     1000
+    ],
+    "threads": 32,
+    "rounds": 300,
+    "ops": [
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       100
+      ]
+     }
+    ],
+    "resultCount": {
+     "value": true,
+     "times": 5
+    },
+    "final": [
+     {
+      "call": "remaining",
+      "args": [
+       "a",
+       100
+      ],
+      "expect": 0
+     }
+    ]
+   },
+   {
+    "name": "Two clients at once",
+    "construct": [
+     3,
+     1000
+    ],
+    "threads": 32,
+    "rounds": 200,
+    "ops": [
+     {
+      "call": "allow",
+      "args": [
+       "a",
+       1
+      ]
+     },
+     {
+      "call": "allow",
+      "args": [
+       "b",
+       1
+      ]
+     }
+    ],
+    "resultCount": {
+     "value": true,
+     "times": 6
+    },
+    "final": [
+     {
+      "call": "remaining",
+      "args": [
+       "a",
+       1
+      ],
+      "expect": 0
+     },
+     {
+      "call": "remaining",
+      "args": [
+       "b",
+       1
+      ],
+      "expect": 0
+     }
+    ]
+   }
+  ],
+  "languages": [
+   "java",
+   "python",
+   "typescript"
+  ]
+ }
+}

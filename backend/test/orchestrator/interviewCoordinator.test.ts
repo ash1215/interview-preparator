@@ -1,6 +1,7 @@
 // The turn coordinator, exercised through the real WebSocket hub with scripted mock providers.
 import { afterEach, describe, expect, it } from 'vitest'
 import { parseRoundConfig, type WorkspacePatch } from '@ip/shared'
+import { executionRowToResult } from '../../src/context/snapshotMapper'
 import { PHASE_TICK_MS } from '../../src/orchestrator/interviewCoordinator'
 import type { CreateInterviewInput } from '../../src/db/repositories'
 import type { MockTurnScript } from '../../src/ai/mockProvider'
@@ -428,6 +429,52 @@ describe('the round and the clock', () => {
     expect(t.repos.interviews.getById(id)?.twistInjected).toBe(true)
 
     say(client, 'later')
+    await client.expect('ai.turn_complete')
+    expect(t.claude.turns[2]?.userPrompt).not.toContain('interviewer_twist_directive')
+  })
+
+  it('holds the twist back while the last run is a compile error, then asks once', async () => {
+    await start()
+    const id = createInterview({
+      roundType: 'lld',
+      config: parseRoundConfig('lld', {}),
+      currentPhase: 'requirements',
+    })
+    seedOpening(id)
+    const client = new WsClient(t, id)
+    await client.expect('session.state')
+    // The snapshot the prompt is built from refers to the run by id, so it must be stored.
+    const record = (verdict: 'Compile Error' | 'Accepted') => {
+      const row = t.repos.executions.create({
+        interviewId: id,
+        runKind: 'sample_tests',
+        runnerId: 'fake',
+        language: 'java',
+        verdict,
+        stdout: '',
+        stderr: '',
+        compileOutput: null,
+        testResults: null,
+        durationMs: 5,
+      })
+      const result = executionRowToResult(row)
+      if (!result) throw new Error('the stored run is invalid')
+      t.backend.orchestrator.workspaces.setLatestExecution(id, result)
+    }
+
+    clock.advance(45 * 60_000)
+    record('Compile Error')
+    say(client, 'stuck on the build')
+    await client.expect('ai.turn_complete')
+    expect(t.claude.turns[0]?.userPrompt).not.toContain('interviewer_twist_directive')
+    expect(t.repos.interviews.getById(id)?.twistInjected).toBe(false)
+
+    record('Accepted')
+    say(client, 'fixed it')
+    await client.expect('ai.turn_complete')
+    expect(t.claude.turns[1]?.userPrompt).toContain('<interviewer_twist_directive>')
+
+    say(client, 'and now?')
     await client.expect('ai.turn_complete')
     expect(t.claude.turns[2]?.userPrompt).not.toContain('interviewer_twist_directive')
   })
