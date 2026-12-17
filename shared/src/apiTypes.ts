@@ -8,6 +8,8 @@ import {
   type RoundConfig,
   type RoundType,
 } from './rounds'
+import { HireSignalSchema, type HireSignal, type InterviewScorecard } from './scorecard'
+import { WorkspacePatchSchema, type WorkspaceState } from './workspace'
 
 // ── Envelopes ────────────────────────────────────────────────────────────────
 
@@ -163,10 +165,71 @@ export type CreateInterviewRequest = z.infer<typeof CreateInterviewRequestSchema
 export const ListInterviewsQuerySchema = z.object({
   status: InterviewStatusSchema.optional(),
   roundType: RoundTypeSchema.optional(),
+  /** Only interviews whose scorecard has this hire signal. */
+  hireSignal: HireSignalSchema.optional(),
+  /** Created at or after this time (ms since the epoch). */
+  from: z.coerce.number().int().nonnegative().optional(),
+  /** Created before this time (ms since the epoch). */
+  to: z.coerce.number().int().nonnegative().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 })
 export type ListInterviewsQuery = z.infer<typeof ListInterviewsQuerySchema>
+
+/** One row of the history list: the interview plus the headline of its scorecard, if it has one. */
+export interface InterviewSummaryDto extends InterviewDto {
+  problemTitle: string | null
+  hireSignal: HireSignal | null
+  overallScore: number | null
+}
+
+/** `POST /interviews/:id/end` body. `patch` is the candidate's last edits, applied before the end. */
+export const EndInterviewRequestSchema = z.object({
+  patch: WorkspacePatchSchema.optional(),
+})
+export type EndInterviewRequest = z.infer<typeof EndInterviewRequestSchema>
+
+/**
+ * Where the scorecard of an interview stands. `running` and `failed` only occur while the
+ * interview is `evaluating`; a failed or interrupted evaluation is started again with another
+ * `POST /interviews/:id/end`.
+ */
+export type EvaluationState =
+  | { state: 'none' }
+  | { state: 'running' }
+  | { state: 'failed'; message: string }
+  | { state: 'ready' }
+
+/** `GET /interviews/:id`. */
+export interface InterviewDetailDto {
+  interview: InterviewDto
+  turns: TurnDto[]
+  evaluationState: EvaluationState
+  /** The scorecard once `evaluationState` is `ready`; `null` before. */
+  evaluation: InterviewScorecard | null
+  /** Title of the problem the round was about, when it had one. */
+  problemTitle: string | null
+}
+
+/** `POST /interviews/:id/end`. */
+export interface EndInterviewResponse {
+  interview: InterviewDto
+  evaluationState: EvaluationState
+}
+
+/** One stored workspace state, for the report's timeline replay. */
+export interface ReplaySnapshotDto {
+  id: string
+  revision: number
+  createdAt: number
+  /** Hidden test cases carry pass/fail only. */
+  state: WorkspaceState
+}
+
+/** `GET /interviews/:id/replay`. Oldest first. */
+export interface ReplayDto {
+  snapshots: ReplaySnapshotDto[]
+}
 
 // ── Problems ─────────────────────────────────────────────────────────────────
 

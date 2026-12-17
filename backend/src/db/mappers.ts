@@ -5,11 +5,13 @@ import {
   FunctionProblemSpecSchema,
   RoundTypeSchema,
   type InterviewDto,
+  type InterviewSummaryDto,
   type ProblemDto,
   type ProblemTestsInfo,
   type TurnDto,
 } from '@ip/shared'
 import { HARNESS_LANGUAGES } from '../execution/harness/common'
+import type { InterviewSummaryRow } from './repositories/interviewRepo'
 import type { InterviewRow, ProblemRow, TurnRow } from './schema'
 
 export function toInterviewDto(row: InterviewRow): InterviewDto {
@@ -28,6 +30,15 @@ export function toInterviewDto(row: InterviewRow): InterviewDto {
     elapsedActiveMs: row.elapsedActiveMs,
     createdAt: row.createdAt,
     completedAt: row.completedAt,
+  }
+}
+
+export function toInterviewSummaryDto(row: InterviewSummaryRow): InterviewSummaryDto {
+  return {
+    ...toInterviewDto(row.interview),
+    problemTitle: row.problemTitle,
+    hireSignal: row.hireSignal,
+    overallScore: row.overallScore,
   }
 }
 

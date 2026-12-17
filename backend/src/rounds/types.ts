@@ -22,6 +22,21 @@ export interface RoundPromptInput<TConfig> {
   voiceActive: boolean
 }
 
+export interface RubricDimension {
+  /** Stable id; the scorecard has exactly one score per id. */
+  id: string
+  label: string
+  /** What good looks like, for the evaluator. */
+  guidance: string
+}
+
+/** What a round is scored on, and what its reference solution should contain. */
+export interface EvaluationRubric {
+  scale: string
+  dimensions: RubricDimension[]
+  referenceSolution: string
+}
+
 export interface RoundBlueprint<TConfig> {
   readonly roundType: RoundType
   readonly displayName: string
@@ -38,6 +53,8 @@ export interface RoundBlueprint<TConfig> {
   buildSystemPrompt(input: RoundPromptInput<TConfig>): string
   /** One-time mid-round requirement change, or `null` when this round has none. */
   getMidRoundTwistDirective?(config: TConfig, problem: ProblemRow | null): string | null
+  /** The dimensions the post-interview scorecard must cover (PLAN P7.1). */
+  getEvaluationRubric(config: TConfig, problem: ProblemRow | null): EvaluationRubric
 }
 
 /**
@@ -53,4 +70,7 @@ export interface BoundRound {
   buildInitialWorkspace(problem: ProblemRow | null): WorkspaceState
   buildSystemPrompt(input: { problem: ProblemRow | null; voiceActive: boolean }): string
   twistDirective(problem: ProblemRow | null): string | null
+  evaluationRubric(problem: ProblemRow | null): EvaluationRubric
+  /** The target seniority when the round has one (`l5_senior`), for calibrating the scorecard. */
+  readonly targetLevel: string | null
 }

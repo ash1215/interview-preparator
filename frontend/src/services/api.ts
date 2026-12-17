@@ -3,16 +3,21 @@
 import type {
   ErrorCode,
   ExecuteRequest,
+  EndInterviewRequest,
+  EndInterviewResponse,
   ExecutionResult,
+  HireSignal,
+  InterviewDetailDto,
   InterviewDto,
   InterviewStatus,
+  InterviewSummaryDto,
   ProblemDto,
+  ReplayDto,
   RoundBlueprintDto,
   RoundType,
   RuntimeCapabilities,
   Settings,
   SettingsPatch,
-  TurnDto,
   VoiceSessionConfig,
 } from '@ip/shared'
 
@@ -104,14 +109,14 @@ export interface CreateInterviewInput {
   voice?: Partial<VoiceSessionConfig>
 }
 
-export interface InterviewWithTurns {
-  interview: InterviewDto
-  turns: TurnDto[]
-}
-
 export interface ListInterviewsParams {
   status?: InterviewStatus
   roundType?: RoundType
+  hireSignal?: HireSignal
+  /** Created at or after, ms since the epoch. */
+  from?: number
+  /** Created before, ms since the epoch. */
+  to?: number
   limit?: number
   offset?: number
 }
@@ -132,13 +137,25 @@ export function createApi(options: ApiOptions = {}) {
       request<RuntimeCapabilities>('GET', `/health/capabilities${query({ refresh })}`, opts),
     getBlueprints: () => request<RoundBlueprintDto[]>('GET', '/rounds/blueprints', opts),
     listInterviews: (params: ListInterviewsParams = {}) =>
-      request<InterviewDto[]>('GET', `/interviews${query({ ...params })}`, opts),
+      request<InterviewSummaryDto[]>('GET', `/interviews${query({ ...params })}`, opts),
     getInterview: (id: string) =>
-      request<InterviewWithTurns>('GET', `/interviews/${encodeURIComponent(id)}`, opts),
+      request<InterviewDetailDto>('GET', `/interviews/${encodeURIComponent(id)}`, opts),
     createInterview: (body: CreateInterviewInput) =>
       request<InterviewDto>('POST', '/interviews', { ...opts, body }),
     deleteInterview: (id: string) =>
       request<void>('DELETE', `/interviews/${encodeURIComponent(id)}`, opts),
+    /**
+     * Ends the interview and starts its scorecard. `patch` carries the editor's last text. Safe to
+     * repeat; ending an interview whose scorecard failed starts it again.
+     */
+    endInterview: (id: string, body: EndInterviewRequest = {}) =>
+      request<EndInterviewResponse>('POST', `/interviews/${encodeURIComponent(id)}/end`, {
+        ...opts,
+        body,
+      }),
+    /** Every stored workspace state of the interview, oldest first. */
+    getReplay: (id: string) =>
+      request<ReplayDto>('GET', `/interviews/${encodeURIComponent(id)}/replay`, opts),
     /** The interview's problem, without the interviewer's notes; `null` when it has none. */
     getProblem: (id: string) =>
       request<ProblemDto | null>('GET', `/interviews/${encodeURIComponent(id)}/problem`, opts),

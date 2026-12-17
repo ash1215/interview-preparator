@@ -2,6 +2,7 @@
 // context budget and the stress-test specifics.
 import { LldRoundConfigSchema, type LldRoundConfig } from '@ip/shared'
 import { codeWorkspace } from './workspaces'
+import { lldRubric } from './rubrics'
 import type { PhaseDefinition, RoundBlueprint } from './types'
 
 const EXPECTATION: Record<LldRoundConfig['codeExpectation'], string> = {
@@ -81,6 +82,8 @@ export const lldBlueprint: RoundBlueprint<LldRoundConfig> = {
   durationMinutes: (config) => config.durationMinutes,
   buildInitialWorkspace: (problem, config) => codeWorkspace(problem, config.language),
   getPhases: phases,
+
+  getEvaluationRubric: (config) => lldRubric(config),
 
   describeConstraints: (config) => [
     ['mode', 'lld'],

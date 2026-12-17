@@ -2,16 +2,24 @@ import { Router } from 'express'
 import { z } from 'zod'
 import {
   CreateInterviewRequestSchema,
+  EndInterviewRequestSchema,
   ListInterviewsQuerySchema,
   type CreateInterviewRequest,
+  type EndInterviewRequest,
+  type EndInterviewResponse,
+  type InterviewDetailDto,
   type ListInterviewsQuery,
+  type ReplayDto,
 } from '@ip/shared'
 import { isKnownProviderId } from '../../ai/providerIds'
-import { toInterviewDto, toTurnDto } from '../../db/mappers'
+import { redactForClient, snapshotToState } from '../../context/snapshotMapper'
+import { toInterviewDto, toInterviewSummaryDto, toTurnDto } from '../../db/mappers'
+import { evaluationRowToScorecard } from '../../db/repositories/evaluationRepo'
+import { EndInterviewError } from '../../orchestrator/orchestrator'
 import { pickCuratedProblem } from '../../rounds/problemBank'
 import { initialPhaseId } from '../../rounds/registry'
 import { INTERVIEW_ID_PATTERN } from '../../storage/interviewFs'
-import { badRequest, notFound } from '../errors'
+import { badRequest, conflict, notFound } from '../errors'
 import type { ApiDeps } from '../context'
 import { validate, validated } from '../middleware/validate'
 
@@ -86,13 +94,16 @@ export function interviewRoutes(deps: ApiDeps): Router {
 
   router.get('/interviews', validate('query', ListInterviewsQuerySchema), (_req, res) => {
     const query = validated<ListInterviewsQuery>(res, 'query')
-    const rows = repos.interviews.list({
+    const rows = repos.interviews.listSummaries({
       status: query.status,
       roundType: query.roundType,
+      hireSignal: query.hireSignal,
+      from: query.from,
+      to: query.to,
       limit: query.limit,
       offset: query.offset,
     })
-    res.json({ data: rows.map(toInterviewDto) })
+    res.json({ data: rows.map(toInterviewSummaryDto) })
   })
 
   router.get('/interviews/:id', validate('params', IdParams), (_req, res) => {
@@ -100,7 +111,58 @@ export function interviewRoutes(deps: ApiDeps): Router {
     const row = repos.interviews.getById(id)
     if (!row) throw notFound('Interview not found')
     const turns = repos.turns.listByInterview(id).map(toTurnDto)
-    res.json({ data: { interview: toInterviewDto(row), turns } })
+    const evaluationRow = repos.evaluations.get(id)
+    const problem = row.problemId ? repos.problems.getById(row.problemId) : undefined
+    const detail: InterviewDetailDto = {
+      interview: toInterviewDto(row),
+      turns,
+      evaluationState: orchestrator.evaluationState(id),
+      evaluation: evaluationRow ? evaluationRowToScorecard(evaluationRow) : null,
+      problemTitle: problem?.title ?? null,
+    }
+    res.json({ data: detail })
+  })
+
+  router.post(
+    '/interviews/:id/end',
+    validate('params', IdParams),
+    validate('body', EndInterviewRequestSchema),
+    (req, res) => {
+      const { id } = validated<z.infer<typeof IdParams>>(res, 'params')
+      const body = req.body as EndInterviewRequest
+      try {
+        const outcome = orchestrator.endInterview(id, { patch: body.patch })
+        const row = repos.interviews.getById(id)
+        if (!row) throw notFound('Interview not found')
+        const response: EndInterviewResponse = {
+          interview: toInterviewDto(row),
+          evaluationState: outcome.evaluation,
+        }
+        // 202: the scorecard is still being made; the client polls `GET /interviews/:id`.
+        res.status(outcome.evaluation.state === 'running' ? 202 : 200).json({ data: response })
+      } catch (err) {
+        if (!(err instanceof EndInterviewError)) throw err
+        if (err.kind === 'not_found') throw notFound(err.message)
+        if (err.kind === 'bad_patch') throw badRequest(err.message)
+        throw conflict(err.message)
+      }
+    },
+  )
+
+  /** Every stored workspace state, oldest first, for the report's timeline replay. */
+  router.get('/interviews/:id/replay', validate('params', IdParams), (_req, res) => {
+    const { id } = validated<z.infer<typeof IdParams>>(res, 'params')
+    if (!repos.interviews.getById(id)) throw notFound('Interview not found')
+    const loadExecution = (executionId: string) => repos.executions.getById(executionId)
+    const replay: ReplayDto = {
+      snapshots: repos.snapshots.listByInterview(id).map((row) => ({
+        id: row.id,
+        revision: row.revision,
+        createdAt: row.createdAt,
+        state: redactForClient(snapshotToState(row, loadExecution)),
+      })),
+    }
+    res.json({ data: replay })
   })
 
   router.delete('/interviews/:id', validate('params', IdParams), async (_req, res) => {

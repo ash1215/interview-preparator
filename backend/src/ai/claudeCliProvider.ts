@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { runCommand, type CommandResult } from './cliRunner'
+import { runCommand, type CommandResult, type RunCommandOptions } from './cliRunner'
 import { AsyncEventQueue } from './asyncQueue'
 import {
   isRecord,
@@ -36,7 +36,8 @@ import {
 } from './types'
 
 export const CLAUDE_IDLE_MS = 15 * 60 * 1000
-const STRUCTURED_TIMEOUT_MS = 180_000
+/** A scorecard reads a whole interview and writes a long answer, so this is generous. */
+const STRUCTURED_TIMEOUT_MS = 300_000
 /** Tools that can change files, run commands or reach the network. Denied for one-shot calls. */
 /**
  * Without this flag `claude` loads every MCP connector from the user's account (mail, drive, issue
@@ -61,6 +62,7 @@ export interface ClaudeProviderOptions {
     args: readonly string[],
     timeoutMs: number,
     input?: string,
+    options?: RunCommandOptions,
   ) => Promise<CommandResult>
   killGroup?: KillGroupFn
   /** Directory that contains `.claude/`. Tests point this at a temp dir. */
@@ -281,11 +283,15 @@ export class ClaudeCliProvider implements InterviewerAiProvider {
       JSON.stringify(params.jsonSchema),
       ...modelArgs(params.model),
     ]
-    const res = await this.run(bin, args, STRUCTURED_TIMEOUT_MS, params.prompt)
+    // `--resume` finds a session by the directory it was started in, which is the workspace.
+    const res = await this.run(bin, args, STRUCTURED_TIMEOUT_MS, params.prompt, {
+      cwd: params.workspaceDir,
+    })
     if (res.timedOut || res.exitCode !== 0) {
+      const detail = (res.stderr || res.stdout).trim().slice(0, 300)
       throw new AiProviderError(
         'AI_PROVIDER_ERROR',
-        `Claude CLI structured call failed (exit ${res.exitCode ?? 'none'})`,
+        `Claude CLI structured call ${res.timedOut ? 'timed out' : `failed (exit ${res.exitCode ?? 'none'})`}${detail ? `: ${detail}` : ''}`,
         true,
       )
     }

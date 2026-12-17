@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { InterviewChatPanel } from '../components/InterviewChatPanel'
 import { Link } from '../components/Link'
@@ -5,6 +6,7 @@ import { DsaWorkspace, type IdeDeps } from '../components/DsaWorkspace'
 import { WorkspacePlaceholder } from '../components/WorkspacePlaceholder'
 import { roundLabel } from '../lib/format'
 import { useInterviewSession, type SessionDeps } from '../hooks/useInterviewSession'
+import { navigate, reportPath } from '../router'
 import { useSessionStore } from '../stores/sessionStore'
 
 function TopBar() {
@@ -40,6 +42,14 @@ export function InterviewPage({
 }) {
   const session = useInterviewSession(interviewId, deps)
   const interview = useSessionStore((s) => s.interview)
+  const status = useSessionStore((s) => s.status)
+
+  // Once the interview is over (ended here, in another tab, or by the clock) the report is the
+  // place to be, whether the scorecard is still being written or is done.
+  const over = status === 'evaluating' || status === 'completed' || status === 'abandoned'
+  useEffect(() => {
+    if (over && session.load === 'ready') navigate(reportPath(interviewId))
+  }, [over, session.load, interviewId])
 
   if (session.load === 'loading') {
     return (

@@ -1,6 +1,7 @@
 // DSA / coding round (PRD §3.1). Phase 6 (P6.9) adds the rubric and richer context extraction.
 import { DsaRoundConfigSchema, type DsaRoundConfig } from '@ip/shared'
 import { codeWorkspace } from './workspaces'
+import { dsaRubric } from './rubrics'
 import type { PhaseDefinition, RoundBlueprint } from './types'
 
 const STYLE: Record<DsaRoundConfig['interviewerStyle'], string> = {
@@ -96,6 +97,8 @@ export const dsaBlueprint: RoundBlueprint<DsaRoundConfig> = {
     if (config.questionStructure !== 'single_with_followups') return null
     return 'If the candidate has a working solution (passing tests or a convincing walkthrough), introduce ONE follow-up to the problem now, in a sentence or two. If they do not, skip the follow-up and keep helping them finish: a tighter complexity bound, a changed constraint (streaming input, larger scale, duplicates, negative values), or a variation. Use a follow-up from the interviewer guide when one fits their solution. Do not reveal how to solve it.'
   },
+
+  getEvaluationRubric: (config) => dsaRubric(config),
 
   describeConstraints: (config) => [
     ['mode', 'dsa'],

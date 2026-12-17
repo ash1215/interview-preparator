@@ -1,6 +1,6 @@
-import { and, desc, eq } from 'drizzle-orm'
-import type { InterviewStatus, RoundType } from '@ip/shared'
-import { interviews, type InterviewRow, type NewInterview } from '../schema'
+import { and, desc, eq, gte, lt } from 'drizzle-orm'
+import type { HireSignal, InterviewStatus, RoundType } from '@ip/shared'
+import { evaluations, interviews, problems, type InterviewRow, type NewInterview } from '../schema'
 import { toContext, type Generated, type RepoDeps } from './common'
 
 export type CreateInterviewInput = Omit<
@@ -16,6 +16,22 @@ export interface ListInterviewsOptions {
   roundType?: RoundType
   limit?: number
   offset?: number
+}
+
+export interface ListSummariesOptions extends ListInterviewsOptions {
+  hireSignal?: HireSignal
+  /** Created at or after, ms since the epoch. */
+  from?: number
+  /** Created before, ms since the epoch. */
+  to?: number
+}
+
+/** An interview with the headline of its scorecard and the title of its problem. */
+export interface InterviewSummaryRow {
+  interview: InterviewRow
+  hireSignal: HireSignal | null
+  overallScore: number | null
+  problemTitle: string | null
 }
 
 export function createInterviewRepo(deps: RepoDeps) {
@@ -43,6 +59,32 @@ export function createInterviewRepo(deps: RepoDeps) {
       return db
         .select()
         .from(interviews)
+        .where(filters.length > 0 ? and(...filters) : undefined)
+        .orderBy(desc(interviews.createdAt), desc(interviews.id))
+        .limit(options.limit ?? 50)
+        .offset(options.offset ?? 0)
+        .all()
+    },
+
+    /** Newest first. Interviews without a scorecard never match a `hireSignal` filter. */
+    listSummaries(options: ListSummariesOptions = {}): InterviewSummaryRow[] {
+      const filters = [
+        options.status ? eq(interviews.status, options.status) : undefined,
+        options.roundType ? eq(interviews.roundType, options.roundType) : undefined,
+        options.hireSignal ? eq(evaluations.hireSignal, options.hireSignal) : undefined,
+        options.from !== undefined ? gte(interviews.createdAt, options.from) : undefined,
+        options.to !== undefined ? lt(interviews.createdAt, options.to) : undefined,
+      ].filter((f) => f !== undefined)
+      return db
+        .select({
+          interview: interviews,
+          hireSignal: evaluations.hireSignal,
+          overallScore: evaluations.overallScore,
+          problemTitle: problems.title,
+        })
+        .from(interviews)
+        .leftJoin(evaluations, eq(evaluations.interviewId, interviews.id))
+        .leftJoin(problems, eq(problems.id, interviews.problemId))
         .where(filters.length > 0 ? and(...filters) : undefined)
         .orderBy(desc(interviews.createdAt), desc(interviews.id))
         .limit(options.limit ?? 50)

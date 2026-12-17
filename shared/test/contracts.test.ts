@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  EndInterviewRequestSchema,
+  ListInterviewsQuerySchema,
   CreateInterviewRequestSchema,
   DsaRoundConfigSchema,
   HldRoundConfigSchema,
@@ -154,5 +156,29 @@ describe('scorecard', () => {
     expect(props.hireSignal?.enum).toContain('strong_hire')
     // Must round-trip through JSON for the CLI argument.
     expect(() => JSON.parse(JSON.stringify(schema))).not.toThrow()
+  })
+})
+
+describe('history and end requests', () => {
+  it('reads the history filters from a query string', () => {
+    expect(
+      ListInterviewsQuerySchema.parse({ hireSignal: 'lean_hire', from: '100', to: '200' }),
+    ).toMatchObject({ hireSignal: 'lean_hire', from: 100, to: 200, limit: 50 })
+    expect(ListInterviewsQuerySchema.safeParse({ hireSignal: 'maybe' }).success).toBe(false)
+    expect(ListInterviewsQuerySchema.safeParse({ from: '-1' }).success).toBe(false)
+  })
+
+  it('accepts an end request with or without the last edits, and rejects an unsafe path', () => {
+    expect(EndInterviewRequestSchema.parse({})).toEqual({})
+    expect(
+      EndInterviewRequestSchema.safeParse({
+        patch: { files: { 'a.py': { language: 'python', content: 'x' } } },
+      }).success,
+    ).toBe(true)
+    expect(
+      EndInterviewRequestSchema.safeParse({
+        patch: { files: { '../a.py': { language: 'python', content: 'x' } } },
+      }).success,
+    ).toBe(false)
   })
 })

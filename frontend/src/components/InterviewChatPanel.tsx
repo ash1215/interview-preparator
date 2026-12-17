@@ -7,7 +7,10 @@ import { ConnectionBanner } from './ConnectionBanner'
 import { InterviewTimer } from './InterviewTimer'
 import { PhaseBadge } from './PhaseBadge'
 
-type Controls = Pick<InterviewSessionControls, 'sendMessage' | 'stop' | 'retry' | 'pauseResume'>
+type Controls = Pick<
+  InterviewSessionControls,
+  'sendMessage' | 'stop' | 'retry' | 'pauseResume' | 'endInterview'
+>
 
 const ROLE_LABEL: Record<string, string> = {
   interviewer: 'Interviewer',
@@ -209,6 +212,34 @@ function PauseButton({ controls }: { controls: Controls }) {
   )
 }
 
+/** Ends the round and goes to the report. Asks first: it cannot be undone. */
+function EndButton({ controls }: { controls: Controls }) {
+  const status = useSessionStore((s) => s.status)
+  const [ending, setEnding] = useState(false)
+  if (status !== 'active' && status !== 'paused') return null
+
+  async function end(): Promise<void> {
+    const ok = window.confirm(
+      'End the interview now? The interviewer will review it and write your scorecard.',
+    )
+    if (!ok) return
+    setEnding(true)
+    // On success the server's status change takes the page to the report.
+    if (!(await controls.endInterview())) setEnding(false)
+  }
+
+  return (
+    <button
+      type="button"
+      className="button button--small button--danger"
+      disabled={ending}
+      onClick={() => void end()}
+    >
+      {ending ? 'Ending…' : 'End interview'}
+    </button>
+  )
+}
+
 export function InterviewChatPanel({ controls }: { controls: Controls }) {
   return (
     <section className="chat" aria-label="Interviewer chat">
@@ -216,6 +247,7 @@ export function InterviewChatPanel({ controls }: { controls: Controls }) {
         <PhaseBadge />
         <InterviewTimer />
         <PauseButton controls={controls} />
+        <EndButton controls={controls} />
       </header>
       <ConnectionBanner />
       <History />

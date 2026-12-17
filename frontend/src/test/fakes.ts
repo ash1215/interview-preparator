@@ -1,6 +1,10 @@
 // Fakes for frontend tests: a scriptable WebSocket, manual timers, and data builders.
 import type {
+  InterviewDetailDto,
   InterviewDto,
+  InterviewScorecard,
+  InterviewSummaryDto,
+  ReplaySnapshotDto,
   TurnDto,
   WorkspaceState,
   WsClientMessage,
@@ -126,6 +130,16 @@ export class ManualRecovery implements RecoveryEvents {
 
 // ── Data builders ────────────────────────────────────────────────────────────
 
+export function makeSummary(overrides: Partial<InterviewSummaryDto> = {}): InterviewSummaryDto {
+  return {
+    ...makeInterview(overrides),
+    problemTitle: null,
+    hireSignal: null,
+    overallScore: null,
+    ...overrides,
+  }
+}
+
 export function makeInterview(overrides: Partial<InterviewDto> = {}): InterviewDto {
   return {
     id: 'int-1',
@@ -199,5 +213,81 @@ export function makeSessionState(overrides: Partial<SessionState> = {}): Session
     serverRevision: workspace.revision,
     workspace,
     ...overrides,
+  }
+}
+
+// ── Report fixtures ──────────────────────────────────────────────────────────
+
+export function makeScorecard(overrides: Partial<InterviewScorecard> = {}): InterviewScorecard {
+  return {
+    hireSignal: 'lean_hire',
+    overallScore: 62,
+    executiveSummary: 'You reached a working solution after one hint.',
+    dimensions: [
+      {
+        id: 'problem_clarification',
+        label: 'Problem clarification',
+        score: 4,
+        rationale: 'You asked about duplicates first.',
+        evidence: [{ quote: 'Can the array contain duplicates?', turnIndex: 1 }],
+      },
+      {
+        id: 'coding_fluency',
+        label: 'Coding fluency',
+        score: 2,
+        rationale: 'The first version returned nothing.',
+        evidence: [{ quote: 'seen[n] = i', filePath: 'solution.py', line: 3 }],
+      },
+      {
+        id: 'communication',
+        label: 'Communication',
+        score: 3,
+        rationale: 'Clear, if brief.',
+        evidence: [{ quote: 'an unplaced quote' }],
+      },
+    ],
+    strengths: ['Asked about duplicates before coding.'],
+    improvements: [
+      {
+        title: 'State complexity earlier',
+        detail: 'Say it before you code.',
+        suggestedRewrite: 'seen = {}  # O(n) space',
+      },
+    ],
+    timeline: [{ turnIndex: 3, label: 'Found the hash map idea', sentiment: 'positive' }],
+    referenceSolutionMarkdown: 'Use a **hash map**: O(n) time.',
+    ...overrides,
+  }
+}
+
+export function makeDetail(overrides: Partial<InterviewDetailDto> = {}): InterviewDetailDto {
+  return {
+    interview: makeInterview({ status: 'completed', completedAt: 1_700_000_100_000 }),
+    turns: [],
+    evaluationState: { state: 'ready' },
+    evaluation: makeScorecard(),
+    problemTitle: 'Two Sum',
+    ...overrides,
+  }
+}
+
+/** A stored workspace with one file. */
+export function makeSnapshot(
+  id: string,
+  revision: number,
+  content: string,
+  overrides: Partial<WorkspaceState> = {},
+): ReplaySnapshotDto {
+  return {
+    id,
+    revision,
+    createdAt: 1_700_000_000_000 + revision,
+    state: {
+      ...emptyWorkspaceState(),
+      revision,
+      files: { 'solution.py': { language: 'python', content } },
+      activeFilePath: 'solution.py',
+      ...overrides,
+    },
   }
 }

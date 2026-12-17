@@ -60,6 +60,8 @@ export interface CoordinatorDeps {
   log: Logger
   now: () => number
   scheduler: Scheduler
+  /** The active time of the round has run out. The interview should end. */
+  onTimeUp?: () => void
 }
 
 type ChatSend = Extract<WsClientMessage, { type: 'chat.send' }>
@@ -600,6 +602,11 @@ export class InterviewCoordinator {
 
     this.persistClock()
     this.deps.broadcast({ type: 'phase.tick', phase: phase.id, elapsedMs, remainingMs, nudge })
+    if (remainingMs === 0 && this.deps.onTimeUp) {
+      // No further tick: the interview ends, and ending stops the clock.
+      this.deps.onTimeUp()
+      return
+    }
     this.scheduleTick()
   }
 }

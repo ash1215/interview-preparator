@@ -1,7 +1,14 @@
 // Owns the per-interview coordinators and the state they share (PLAN P4.5, P4.8). The hub hands
 // client messages here; the REST layer calls `dispose` when an interview is deleted; shutdown
 // calls `closeAll` (this closes PLAN P3.6: no provider process outlives the server).
-import { RoundTypeSchema, type WorkspaceState, type WsClientMessage } from '@ip/shared'
+import {
+  RoundTypeSchema,
+  type EvaluationState,
+  type InterviewStatus,
+  type WorkspacePatch,
+  type WorkspaceState,
+  type WsClientMessage,
+} from '@ip/shared'
 import type { AiProviderRegistry } from '../ai/registry'
 import { FlushBarrier } from '../context/flushBarrier'
 import { LiveWorkspaceCache } from '../context/liveWorkspaceCache'
@@ -13,6 +20,9 @@ import type { InterviewFs } from '../storage/interviewFs'
 import { realScheduler, type Scheduler } from '../util/scheduler'
 import type { ClientContext, WsHub } from '../websocket/wsHub'
 import { InterviewCoordinator } from './interviewCoordinator'
+import { InterviewFinisher, type EndReason } from './interviewFinisher'
+
+export { EndInterviewError } from './interviewFinisher'
 
 export interface OrchestratorDeps {
   repos: Repositories
@@ -37,6 +47,17 @@ export interface Orchestrator {
   activeStream(interviewId: string): { turnId: string; text: string } | undefined
   /** The live workspace as it may be shown to the browser. */
   workspaceForClient(interviewId: string): WorkspaceState
+  /**
+   * Ends the interview and starts its scorecard in the background (PLAN P7.2). Idempotent. Throws
+   * `EndInterviewError` for an unknown interview, one that cannot be ended, or a bad `patch`.
+   */
+  endInterview(
+    interviewId: string,
+    options?: { patch?: WorkspacePatch; reason?: EndReason },
+  ): { status: InterviewStatus; evaluation: EvaluationState }
+  evaluationState(interviewId: string): EvaluationState
+  /** Resolves when the scorecard of this interview is no longer being made. For tests. */
+  whenEvaluated(interviewId: string): Promise<void>
   /** Stops the turn, the provider session and the clock, and forgets the interview. */
   dispose(interviewId: string): Promise<void>
   /** Shutdown: ends every turn and every provider process. */
@@ -62,6 +83,19 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     },
   })
   const flush = new FlushBarrier({ cache: workspaces, scheduler })
+  const finisher = new InterviewFinisher({
+    repos,
+    interviewFs,
+    providers,
+    workspaces,
+    broadcast: (interviewId, message) => deps.broadcast(interviewId, message),
+    settle: async (interviewId) => {
+      await coordinators.get(interviewId)?.shutdown()
+      flush.cancel(interviewId)
+    },
+    log,
+    now,
+  })
 
   /** The coordinator for an interview that exists, or `undefined` after telling the sender. */
   function coordinatorFor(ctx: ClientContext): InterviewCoordinator | undefined {
@@ -83,6 +117,16 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         log,
         now,
         scheduler,
+        onTimeUp: () => {
+          try {
+            finisher.end(ctx.interviewId, { reason: 'time_up' })
+          } catch (err) {
+            log.error(
+              { err, interviewId: ctx.interviewId },
+              'ending the interview at time-up failed',
+            )
+          }
+        },
       },
       interview,
     )
@@ -133,7 +177,12 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
     workspaceForClient: (interviewId) => redactForClient(workspaces.get(interviewId)),
 
+    endInterview: (interviewId, options) => finisher.end(interviewId, options),
+    evaluationState: (interviewId) => finisher.evaluationState(interviewId),
+    whenEvaluated: (interviewId) => finisher.whenIdle(interviewId),
+
     async dispose(interviewId) {
+      await finisher.cancel(interviewId)
       const coordinator = coordinators.get(interviewId)
       coordinators.delete(interviewId)
       await coordinator?.shutdown()
@@ -155,6 +204,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     },
 
     async closeAll() {
+      await finisher.cancel()
       const all = [...coordinators.values()]
       coordinators.clear()
       await Promise.allSettled(all.map((c) => c.shutdown()))

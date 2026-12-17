@@ -101,4 +101,25 @@ describe('api client', () => {
   it('has fieldErrors() return nothing when details are missing', () => {
     expect(new ApiError('NOT_FOUND', 'gone', 404).fieldErrors()).toEqual({})
   })
+
+  it('ends an interview with the editor text, and asks for the replay by id', async () => {
+    const { api, fetchMock } = apiWith(async () => jsonResponse({ data: {} }, 202))
+    await api.endInterview('abc', { patch: { activeFilePath: 'solution.py' } })
+    await api.endInterview('abc')
+    await api.getReplay('abc')
+    const [end, again, replay] = fetchMock.mock.calls
+    expect(end?.[0]).toBe('/api/v1/interviews/abc/end')
+    expect(end?.[1]?.method).toBe('POST')
+    expect(JSON.parse(String(end?.[1]?.body))).toEqual({ patch: { activeFilePath: 'solution.py' } })
+    expect(JSON.parse(String(again?.[1]?.body))).toEqual({})
+    expect(replay?.[0]).toBe('/api/v1/interviews/abc/replay')
+  })
+
+  it('sends the history filters', async () => {
+    const { api, fetchMock } = apiWith(async () => jsonResponse({ data: [] }))
+    await api.listInterviews({ roundType: 'hld', hireSignal: 'hire', from: 5, to: 9 })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      '/api/v1/interviews?roundType=hld&hireSignal=hire&from=5&to=9',
+    )
+  })
 })

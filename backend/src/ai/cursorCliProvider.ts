@@ -35,7 +35,8 @@ import {
 } from './types'
 
 const CHAT_TIMEOUT_MS = 30_000
-const STRUCTURED_TIMEOUT_MS = 180_000
+/** A scorecard reads a whole interview and writes a long answer, so this is generous. */
+const STRUCTURED_TIMEOUT_MS = 300_000
 const STDERR_TAIL_CHARS = 1_000
 const CHAT_ID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
 const IMAGE_FILE_PATTERN = /^[A-Za-z0-9_-]{1,64}\.(png|jpe?g)$/

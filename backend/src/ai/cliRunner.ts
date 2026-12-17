@@ -11,6 +11,11 @@ export interface CommandResult {
 
 export const MAX_COMMAND_OUTPUT_BYTES = 256 * 1024
 
+export interface RunCommandOptions {
+  /** Working directory. Claude finds a session by the directory it was started in. */
+  cwd?: string
+}
+
 /**
  * `input` is written to stdin and then closed. Use it for prompts, which can be larger than the
  * OS argument limit. Without it, stdin is closed at once so CLIs that wait for input can finish.
@@ -20,12 +25,18 @@ export function runCommand(
   args: readonly string[],
   timeoutMs: number,
   input?: string,
+  options: RunCommandOptions = {},
 ): Promise<CommandResult> {
   return new Promise((resolve) => {
     const child = execFile(
       bin,
       [...args],
-      { timeout: timeoutMs, maxBuffer: MAX_COMMAND_OUTPUT_BYTES, windowsHide: true },
+      {
+        timeout: timeoutMs,
+        maxBuffer: MAX_COMMAND_OUTPUT_BYTES,
+        windowsHide: true,
+        ...(options.cwd ? { cwd: options.cwd } : {}),
+      },
       (err, stdout, stderr) => {
         const exitCode = err ? (typeof err.code === 'number' ? err.code : null) : 0
         resolve({

@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RoundBlueprintDto, RuntimeCapabilities } from '@ip/shared'
 import { capabilityIssues } from '../components/CapabilityBanner'
-import { makeInterview } from '../test/fakes'
+import { makeInterview, makeSummary } from '../test/fakes'
 import { HomePage } from './HomePage'
 
 const DSA: RoundBlueprintDto = {
@@ -84,7 +84,7 @@ function capabilities(overrides: Partial<RuntimeCapabilities> = {}): RuntimeCapa
 
 interface Backend {
   caps: RuntimeCapabilities
-  interviews: ReturnType<typeof makeInterview>[]
+  interviews: ReturnType<typeof makeSummary>[]
   createResponse: () => Response
   calls: { method: string; url: string; body?: unknown }[]
 }
@@ -119,7 +119,20 @@ beforeEach(() => {
         backend.interviews = backend.interviews.filter((i) => i.id !== id)
         return new Response(null, { status: 204 })
       }
-      if (url.startsWith('/api/v1/interviews')) return json({ data: backend.interviews })
+      if (url.startsWith('/api/v1/interviews')) {
+        // Filters the way the server does, so the page's query string is what is under test.
+        const q = new URL(url, 'http://localhost').searchParams
+        const from = q.get('from')
+        const to = q.get('to')
+        const rows = backend.interviews.filter(
+          (i) =>
+            (!q.get('roundType') || i.roundType === q.get('roundType')) &&
+            (!q.get('hireSignal') || i.hireSignal === q.get('hireSignal')) &&
+            (from === null || i.createdAt >= Number(from)) &&
+            (to === null || i.createdAt < Number(to)),
+        )
+        return json({ data: rows })
+      }
       return json({ error: { code: 'NOT_FOUND', message: 'no route' } }, 404)
     }),
   )
@@ -359,15 +372,19 @@ describe('history', () => {
 
   it('lists interviews with a link to each, and deletes one after confirmation', async () => {
     backend.interviews = [
-      makeInterview({ id: 'a1' }),
-      makeInterview({ id: 'b2', roundType: 'lld', status: 'completed' }),
+      makeSummary({ id: 'a1' }),
+      makeSummary({ id: 'b2', roundType: 'lld', status: 'completed' }),
     ]
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     renderHome()
 
     const list = await screen.findByRole('list')
     const links = within(list).getAllByRole('link')
-    expect(links.map((l) => l.getAttribute('href'))).toEqual(['/interviews/a1', '/interviews/b2'])
+    // A running interview opens the interview; a finished one opens its report.
+    expect(links.map((l) => l.getAttribute('href'))).toEqual([
+      '/interviews/a1',
+      '/interviews/b2/report',
+    ])
 
     fireEvent.click(within(list).getAllByRole('button', { name: /^Delete/ })[0]!)
     expect(confirm).toHaveBeenCalledOnce()
@@ -380,7 +397,7 @@ describe('history', () => {
   })
 
   it('does not delete when the user cancels', async () => {
-    backend.interviews = [makeInterview({ id: 'a1' })]
+    backend.interviews = [makeSummary({ id: 'a1' })]
     vi.spyOn(window, 'confirm').mockReturnValue(false)
     renderHome()
     fireEvent.click(await screen.findByRole('button', { name: /^Delete/ }))
@@ -388,9 +405,103 @@ describe('history', () => {
   })
 
   it('opens an interview without a page load', async () => {
-    backend.interviews = [makeInterview({ id: 'a1' })]
+    backend.interviews = [makeSummary({ id: 'a1' })]
     renderHome()
     fireEvent.click(await screen.findByRole('link', { name: 'DSA / coding' }))
     expect(window.location.pathname).toBe('/interviews/a1')
+  })
+
+  describe('result and filters', () => {
+    const DAY = 24 * 60 * 60 * 1000
+    const day = (iso: string) => new Date(`${iso}T12:00:00`).getTime()
+
+    beforeEach(() => {
+      backend.interviews = [
+        makeSummary({
+          id: 'dsa-hire',
+          status: 'completed',
+          hireSignal: 'hire',
+          overallScore: 78,
+          problemTitle: 'Two Sum',
+          createdAt: day('2026-03-10'),
+        }),
+        makeSummary({
+          id: 'dsa-no',
+          status: 'completed',
+          hireSignal: 'no_hire',
+          overallScore: 31,
+          createdAt: day('2026-03-20'),
+        }),
+        makeSummary({
+          id: 'lld-hire',
+          roundType: 'lld',
+          status: 'completed',
+          hireSignal: 'hire',
+          overallScore: 80,
+          createdAt: day('2026-03-20'),
+        }),
+        makeSummary({ id: 'running', createdAt: day('2026-03-21') }),
+      ]
+    })
+
+    const hrefs = () =>
+      screen
+        .getAllByRole('link')
+        .map((l) => l.getAttribute('href'))
+        .filter((h) => h?.startsWith('/interviews/'))
+    const select = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } })
+
+    it('shows the hire signal, score and problem of a scored interview', async () => {
+      renderHome()
+      await screen.findAllByRole('link', { name: 'DSA / coding' })
+      expect(screen.getByText('Hire · 78')).toBeTruthy()
+      expect(screen.getByText('No hire · 31')).toBeTruthy()
+      expect(screen.getByText(/Two Sum/)).toBeTruthy()
+      // An interview without a scorecard shows its status instead.
+      expect(screen.getByText('Active')).toBeTruthy()
+    })
+
+    it('filters by round type and by result, and by both', async () => {
+      renderHome()
+      await waitFor(() => expect(hrefs()).toHaveLength(4))
+
+      select('Round', 'lld')
+      await waitFor(() => expect(hrefs()).toEqual(['/interviews/lld-hire/report']))
+
+      select('Round', '')
+      select('Result', 'hire')
+      await waitFor(() =>
+        expect(hrefs()).toEqual(['/interviews/dsa-hire/report', '/interviews/lld-hire/report']),
+      )
+
+      select('Round', 'dsa')
+      await waitFor(() => expect(hrefs()).toEqual(['/interviews/dsa-hire/report']))
+    })
+
+    it('filters by date, including the whole of the end day', async () => {
+      renderHome()
+      await waitFor(() => expect(hrefs()).toHaveLength(4))
+
+      select('From', '2026-03-15')
+      select('To', '2026-03-20')
+      await waitFor(() =>
+        expect(hrefs()).toEqual(['/interviews/dsa-no/report', '/interviews/lld-hire/report']),
+      )
+      const query = backend.calls.at(-1)?.url ?? ''
+      const to = Number(new URL(query, 'http://localhost').searchParams.get('to'))
+      expect(to - new Date('2026-03-20T00:00:00').getTime()).toBe(DAY)
+    })
+
+    it('says when nothing matches, and clears the filters', async () => {
+      renderHome()
+      await waitFor(() => expect(hrefs()).toHaveLength(4))
+      select('Result', 'strong_hire')
+      expect(await screen.findByText('No interviews match these filters.')).toBeTruthy()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+      await waitFor(() => expect(hrefs()).toHaveLength(4))
+      expect((screen.getByLabelText('Result') as HTMLSelectElement).value).toBe('')
+    })
   })
 })

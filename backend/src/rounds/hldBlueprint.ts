@@ -1,5 +1,6 @@
 // High-level system-design round (PRD §3.3). Phase 9 adds the whiteboard topology and image.
 import { HldRoundConfigSchema, emptyWorkspaceState, type HldRoundConfig } from '@ip/shared'
+import { hldRubric } from './rubrics'
 import type { PhaseDefinition, RoundBlueprint } from './types'
 
 const LEVEL: Record<HldRoundConfig['targetLevel'], string> = {
@@ -92,6 +93,8 @@ export const hldBlueprint: RoundBlueprint<HldRoundConfig> = {
     notes: { requirements: '', estimation: '', api: '', 'data-model': '' },
   }),
   getPhases: phases,
+
+  getEvaluationRubric: (config) => hldRubric(config),
 
   describeConstraints: (config) => [
     ['mode', 'hld'],

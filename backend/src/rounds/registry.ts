@@ -41,6 +41,11 @@ function bindWith<TConfig>(blueprint: RoundBlueprint<TConfig>, config: TConfig):
     buildSystemPrompt: ({ problem, voiceActive }) =>
       blueprint.buildSystemPrompt({ config, problem, voiceActive }),
     twistDirective: (problem) => (twist ? twist(config, problem) : null),
+    evaluationRubric: (problem) => blueprint.getEvaluationRubric(config, problem),
+    targetLevel:
+      typeof (config as { targetLevel?: unknown }).targetLevel === 'string'
+        ? (config as { targetLevel: string }).targetLevel
+        : null,
   }
 }
 

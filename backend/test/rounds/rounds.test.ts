@@ -208,3 +208,46 @@ describe('DSA execution guidance', () => {
     expect(prompt('dry_run_no_exec')).toMatch(/cannot be executed/)
   })
 })
+
+describe('evaluation rubrics', () => {
+  const ids = (roundType: 'dsa' | 'lld' | 'hld', config: unknown = {}) =>
+    bindRound(roundType, parseRoundConfig(roundType, config))
+      .evaluationRubric(null)
+      .dimensions.map((d) => d.id)
+
+  it('gives every round dimensions with unique ids, labels and guidance', () => {
+    for (const type of ROUND_TYPES) {
+      const rubric = bindRound(type, parseRoundConfig(type, {})).evaluationRubric(null)
+      expect(rubric.dimensions.length).toBeGreaterThanOrEqual(5)
+      expect(new Set(rubric.dimensions.map((d) => d.id)).size).toBe(rubric.dimensions.length)
+      for (const d of rubric.dimensions) {
+        expect(d.id).toMatch(/^[a-z0-9_]{1,60}$/) // fits the scorecard schema
+        expect(d.label).not.toBe('')
+        expect(d.guidance).not.toBe('')
+      }
+      expect(rubric.referenceSolution).not.toBe('')
+    }
+  })
+
+  it('scores DSA on the five dimensions of the PRD', () => {
+    expect(ids('dsa')).toEqual([
+      'problem_clarification',
+      'algorithmic_optimality',
+      'coding_fluency',
+      'dry_run_verification',
+      'communication',
+    ])
+  })
+
+  it('scores concurrency in LLD only when the round covers it', () => {
+    expect(ids('lld', { concurrencyMode: 'none' })).not.toContain('concurrency')
+    expect(ids('lld', { concurrencyMode: 'conceptual_discussion' })).toContain('concurrency')
+  })
+
+  it('tells the evaluator the target level when the round has one', () => {
+    expect(bindRound('hld', parseRoundConfig('hld', { targetLevel: 'l6_staff' })).targetLevel).toBe(
+      'l6_staff',
+    )
+    expect(bindRound('dsa', parseRoundConfig('dsa', {})).targetLevel).toBeNull()
+  })
+})

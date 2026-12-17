@@ -539,6 +539,65 @@ describe('ClaudeCliProvider: structured output', () => {
     expect(seen[0]).toEqual(expect.arrayContaining(['--resume', sessionId]))
   })
 
+  it('runs the one-shot call in the workspace, where the session was started', async () => {
+    // `claude --resume` looks a session up by the directory it was started in. From anywhere
+    // else it answers "No conversation found" (seen live in the Phase 7 gate).
+    let options: { cwd?: string } | undefined
+    const provider = new ClaudeCliProvider({
+      bin: 'claude',
+      killGroup: fakeKillGroup,
+      resolveBin,
+      homeDir: home,
+      run: async (_bin, _args, _timeout, _input, runOptions) => {
+        options = runOptions
+        return {
+          exitCode: 0,
+          timedOut: false,
+          stderr: '',
+          stdout: JSON.stringify({ is_error: false, structured_output: { ok: true } }),
+        }
+      },
+    })
+    await provider.generateStructuredJson({
+      interviewId: 'i',
+      providerSessionId: randomUUID(),
+      workspaceDir: workspace,
+      prompt: 'p',
+      jsonSchema: {},
+      parse: (raw) => raw,
+    })
+    expect(options).toEqual({ cwd: workspace })
+  })
+
+  it('says why the CLI failed, so the user is not left with an exit code', async () => {
+    const provider = new ClaudeCliProvider({
+      bin: 'claude',
+      killGroup: fakeKillGroup,
+      resolveBin,
+      homeDir: home,
+      run: async () => ({
+        exitCode: 1,
+        timedOut: false,
+        stderr: '',
+        stdout: 'No conversation found with session ID: abc',
+      }),
+    })
+    await expect(
+      provider.generateStructuredJson({
+        interviewId: 'i',
+        providerSessionId: randomUUID(),
+        workspaceDir: workspace,
+        prompt: 'x',
+        jsonSchema: {},
+        parse: (raw) => raw,
+      }),
+    ).rejects.toMatchObject({
+      code: 'AI_PROVIDER_ERROR',
+      message:
+        'Claude CLI structured call failed (exit 1): No conversation found with session ID: abc',
+    })
+  })
+
   it('raises AI_OUTPUT_INVALID when the structured value does not parse', async () => {
     const provider = new ClaudeCliProvider({
       bin: 'claude',

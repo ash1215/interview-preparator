@@ -66,6 +66,8 @@ export interface TestBackendOptions {
   reply?: MockProviderOptions['reply']
   now?: () => number
   scheduler?: Scheduler
+  /** What both mock providers answer to a structured (scorecard) request. */
+  structuredReply?: MockProviderOptions['structuredReply']
   /** Code runners. Defaults to the real Piston runner, which tests must not reach: pass a fake. */
   runners?: CodeRunnerRegistry
 }
@@ -95,8 +97,16 @@ export async function startTestBackend(options: TestBackendOptions = {}): Promis
   })
   const database = openDatabase({ dataDir })
   const reply = options.reply ?? DEFAULT_MOCK_REPLY
-  const claude = new MockAiProvider({ id: 'claude-cli', reply })
-  const cursor = new MockAiProvider({ id: 'cursor-cli', reply })
+  const claude = new MockAiProvider({
+    id: 'claude-cli',
+    reply,
+    structuredReply: options.structuredReply,
+  })
+  const cursor = new MockAiProvider({
+    id: 'cursor-cli',
+    reply,
+    structuredReply: options.structuredReply,
+  })
   const backend = createBackend({
     config,
     database,

@@ -1,12 +1,13 @@
 // Deterministic provider for tests and offline development (PLAN P3.4). Output is scripted, and
 // `gate` lets a test pause a turn at an exact point instead of relying on timing.
-import type {
-  AiProviderId,
-  AiStreamEvent,
-  CreateSessionParams,
-  InterviewerAiProvider,
-  StreamTurnParams,
-  StructuredEvalParams,
+import {
+  AiProviderError,
+  type AiProviderId,
+  type AiStreamEvent,
+  type CreateSessionParams,
+  type InterviewerAiProvider,
+  type StreamTurnParams,
+  type StructuredEvalParams,
 } from './types'
 
 export interface MockTurnScript {
@@ -26,8 +27,12 @@ export interface MockProviderOptions {
   id?: AiProviderId
   /** Chooses the script for each turn. `index` counts turns from 0 for this provider. */
   reply: (params: StreamTurnParams, index: number) => MockTurnScript
-  /** Parses `structuredReply` through the caller's schema. */
-  structuredReply?: unknown
+  /**
+   * What `generateStructuredJson` returns, parsed through the caller's schema. A function is
+   * called for every request with its zero-based index, so a test can answer differently the
+   * second time; it may also throw to simulate a provider failure.
+   */
+  structuredReply?: unknown | ((params: StructuredEvalParams<unknown>, index: number) => unknown)
 }
 
 export class MockAiProvider implements InterviewerAiProvider {
@@ -35,6 +40,8 @@ export class MockAiProvider implements InterviewerAiProvider {
   /** Every turn request, in order. Tests assert on this. */
   readonly turns: StreamTurnParams[] = []
   readonly sessions: CreateSessionParams[] = []
+  /** Every structured-JSON request, in order. */
+  readonly structuredCalls: StructuredEvalParams<unknown>[] = []
   readonly disposed: string[] = []
   private sessionCounter = 0
 
@@ -89,7 +96,27 @@ export class MockAiProvider implements InterviewerAiProvider {
   }
 
   async generateStructuredJson<T>(params: StructuredEvalParams<T>): Promise<T> {
-    return params.parse(this.options.structuredReply)
+    const index = this.structuredCalls.length
+    this.structuredCalls.push(params as StructuredEvalParams<unknown>)
+    if (params.signal?.aborted) throw new Error('aborted')
+    const reply = this.options.structuredReply
+    const raw =
+      typeof reply === 'function'
+        ? (reply as (p: StructuredEvalParams<unknown>, i: number) => unknown)(
+            params as StructuredEvalParams<unknown>,
+            index,
+          )
+        : reply
+    // Real providers report a value that fails `parse` as AI_OUTPUT_INVALID.
+    try {
+      return params.parse(raw)
+    } catch {
+      throw new AiProviderError(
+        'AI_OUTPUT_INVALID',
+        'Structured output did not match the schema',
+        true,
+      )
+    }
   }
 
   async disposeSession(interviewId: string, _workspaceDir: string): Promise<void> {

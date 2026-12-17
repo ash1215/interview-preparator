@@ -248,14 +248,28 @@ Legend: `[x]` done · `[ ]` todo · **Deps** = must be finished first · **Gate*
 ## Phase 7 — Evaluation & report
 **Deps:** Phase 6. **Goal:** every round ends with a structured, replayable scorecard. (Completes **PRD Phase 1 / MVP**.)
 
-- [ ] `P7.1` `orchestrator/evaluator.ts`: builds evaluation input (transcript + key snapshots + executions + rubric), calls `generateStructuredJson`, validates with the `InterviewScorecard` schema, one repair retry
-- [ ] `P7.2` `POST /interviews/:id/end`; status transitions `active → evaluating → completed`; idempotent; timer-expiry auto-end
-- [ ] `P7.3` Report UI: hire signal, score, dimension radar with evidence quotes, strengths/improvements, reference solution
-- [ ] `P7.4` Timeline replay: click a turn → show exact code / output (later: diagram) at that snapshot
-- [ ] `P7.5` History list with filters (round type, date, signal)
-- [ ] `P7.6` Tests: evaluator with mock JSON (valid, invalid → retry, invalid twice → surfaced error), replay snapshot fidelity
+- [x] `P7.1` `orchestrator/evaluator.ts`: builds evaluation input (transcript + key snapshots + executions + rubric), calls `generateStructuredJson`, validates with the `InterviewScorecard` schema, one repair retry
+  - Note: only `AI_OUTPUT_INVALID` triggers the repair retry (the parse issue goes into the repair prompt); any other provider error fails at once. The output is also normalised: dimension ids must equal the rubric's (else repair), `overallScore` is clamped into the `hireSignal` band, evidence quotes are re-anchored to the real turn / file line (an unfindable quote keeps its text and loses its anchor), timeline items with unknown turns are dropped. Candidate text is escaped and the prompt says the sections are data. Hidden test values are never sent, only pass/fail counts. **Deviation:** `getEvaluationRubric` is built now for all three rounds (DSA, LLD, HLD) as data tables in `rounds/rubrics.ts`; the LLD/HLD ones are early P8/P9 work and only the DSA one is exercised live.
+- [x] `P7.2` `POST /interviews/:id/end`; status transitions `active → evaluating → completed`; idempotent; timer-expiry auto-end
+  - Note: `InterviewFinisher`. The status change happens before any `await`, so concurrent ends are idempotent. The call returns 202 while the evaluation runs (the client polls `GET /interviews/:id`, which now returns `evaluationState`); an optional final `patch` is applied first. **Deviations:** an interview where the candidate never spoke becomes `abandoned` with no AI call; a failed evaluation leaves the interview `evaluating` (error `EVALUATION_FAILED` on the socket, `failed` in the detail) and "Try again" is simply another end call, which also recovers after a server restart. Time-up ends through the coordinator tick, so it can lag up to 10 s.
+- [x] `P7.3` Report UI: hire signal, score, dimension radar with evidence quotes, strengths/improvements, reference solution
+  - Note: `/interviews/:id/report`. Handles loading, not found, still active, abandoned, running, failed and completed states. The End button on the interview page asks for confirmation, sends the final editor patch, and the page moves to the report.
+- [x] `P7.4` Timeline replay: click a turn → show exact code / output (later: diagram) at that snapshot
+  - Note: a candidate turn shows the workspace when they sent it; an interviewer turn shows the latest earlier candidate snapshot; before any snapshot it says nothing was saved. Code and last run only; LLD multi-file and whiteboard replay come with P8/P9.9. Snapshots are redacted (`redactForClient`).
+- [x] `P7.5` History list with filters (round type, date, signal)
+  - Note: round, result and From/To date filters; shows problem title, signal and score. Active and paused interviews link back to the interview, the rest to the report.
+- [x] `P7.6` Tests: evaluator with mock JSON (valid, invalid → retry, invalid twice → surfaced error), replay snapshot fidelity
+  - Note: also covers the end API (idempotent, abandoned, patch, failure and retry, WebSocket broadcasts, time-up with a fake clock), the replay endpoint over a real socket session, history filters, rubric data, and the report page in the browser tests.
 
 **Gate (MVP):** start → interview → end → scorecard → replay works for DSA with both providers.
+
+**Phase 7 gate status: PASSED** (2026-12-17), a DSA Two Sum round with the real CLIs and the real Piston sandbox, for both providers:
+- Claude: a scorecard in 96 s (`lean_hire`, 60). Cursor Agent: 36 s (`hire`, 76; all 9 hidden tests passed). Each scorecard had evidence quotes that point at the right turn and line, a timeline, and a reference solution. The replay snapshots matched the code at each turn (including the wrong earlier version with its failing run), the final patch sent with End was applied, and no hidden test value appeared in the prompt or the report.
+- Ended from the browser: sent one message, pressed End interview, and the page moved to the report and showed the scorecard after 41 s (a one-question round correctly scored `strong_no_hire`, 5).
+- A failed evaluation (Claude exited with an error) showed `EVALUATION_FAILED` and "Try again" produced the scorecard, including across a server restart.
+- Found and fixed: a Claude one-shot call must run with `cwd` set to the interview workspace, since `claude --resume` finds sessions by cwd (without it: "No conversation found"). Scorecard calls take 36–96 s, so the structured timeout went from 180 s to 300 s for both providers. The radar chart labels were clipped; the chart is now wider.
+- Tests: typecheck, lint and Prettier clean. Shared 61, backend 522 passed (62 live/skipped by default), frontend 181 passed.
+- Not covered: Cursor "Ashwini" persona naming (from Phase 5); LLD/HLD scorecards (no round to evaluate until P8/P9); Markdown rendering in chat is still a follow-up.
 
 ---
 

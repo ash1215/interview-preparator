@@ -99,7 +99,8 @@ interview-preparator/
 │       │   └── tts/                    # TtsProvider interface + KokoroOnnxTts + KokoroFastApiTts
 │       ├── orchestrator/
 │       │   ├── interviewCoordinator.ts # Turn mutex, phase timer, twist trigger, AI <-> Voice <-> DB coordinator
-│       │   └── evaluator.ts            # End-of-interview scorecard generator
+│       │   ├── interviewFinisher.ts    # End / abandon / evaluate state machine, run registry, retry
+│       │   └── evaluator.ts            # Builds the evaluation prompt, validates and normalises the scorecard
 │       ├── websocket/
 │       │   └── wsHub.ts                # Multiplexed JSON + Binary PCM WebSocket router + 30s heartbeat
 │       └── api/
@@ -133,7 +134,7 @@ interview-preparator/
             │   ├── code/               # MonacoIdePanel, FileTreeSidebar, ExecutionConsoleDrawer
             │   ├── design/             # ExcalidrawBoard, MermaidUmlSplit, DesignNotesTabs
             │   └── chat/               # InterviewChatPanel, VoiceControlBar, PhaseBadge
-            └── report/                 # ScorecardSummary, DimensionRadar, TimelineSnapshotReplay
+            └── report/                 # ScorecardView, DimensionRadar, ReplayPanel, WorkspaceViewer, replay.ts
 ```
 
 ### 2.2 Host Runtime Directory (`~/.interview-preparator/`)
@@ -490,12 +491,35 @@ export interface BoundRound {
 }
 ```
 
-> **As built:** `extractTurnContext` is replaced by one generic context engine (`context/workspaceDelta.ts` + `promptAssembler.ts`) that treats code files, notes and the UML diagram the same way for every round, plus `describeConstraints`. Whiteboard topology text and the PNG attachment are added in P9.5/P9.6. `getEvaluationRubric` is added in Phase 7.
+> **As built:** `extractTurnContext` is replaced by one generic context engine (`context/workspaceDelta.ts` + `promptAssembler.ts`) that treats code files, notes and the UML diagram the same way for every round, plus `describeConstraints`. Whiteboard topology text and the PNG attachment are added in P9.5/P9.6. `getEvaluationRubric(config, problem)` is built in Phase 7 (`rounds/rubrics.ts`, plain data: scale, dimensions with guidance, reference solution). `BoundRound.evaluationRubric(problem)` applies the config, so the LLD rubric gains a concurrency dimension only when `concurrencyMode !== 'none'`.
 
 #### Mid-Round Twist Injection Logic (LLD only; HLD has no twist flag)
 When `config.extensibilityTwist === true` and `!interview.twistInjected`:
 - Checked at the start of `CollectingContext` when `elapsedActiveMs / totalDurationMs >= 0.62` AND the candidate is not currently stuck on a `Compile Error` (`latestExecution?.verdict !== 'Compile Error'`).
 - Injects a one-time `<interviewer_twist_directive>` into that turn's prompt envelope and sets `twist_injected = 1` in SQLite.
+
+### 5.3 Ending an Interview & Evaluation (`InterviewFinisher`, `evaluator.ts`)
+
+**Status machine:** `active | paused → evaluating → completed`; `active | paused → abandoned` when the candidate never sent a message (no AI call, no scorecard). The status changes synchronously, before the first `await`, so two end calls at once start one evaluation. Ending an `evaluating` interview with no run in progress starts the evaluation again: this is the retry path, and it also recovers an interview left `evaluating` by a server restart.
+
+**Flow of `POST /interviews/:id/end`** (body `{ patch?: WorkspacePatch }`):
+1. Stop the coordinator turn, the clock and the phase timer; apply the optional final patch (the client sends its editor text with End, so no `workspace.request_flush` round trip is needed).
+2. Persist the final workspace as a snapshot (skipped when that revision is already stored).
+3. Run `evaluateInterview`. On success: upsert the `evaluations` row, set `completed_at` and `completed`, broadcast `interview.status`, dispose the provider session. On failure: the interview stays `evaluating`, an `error` message with code `EVALUATION_FAILED` (recoverable) is broadcast, and the failure message is kept in memory so `GET /interviews/:id` reports `evaluationState: { kind: 'failed', message }`.
+4. Responses: 202 while the evaluation runs, 200 when there is nothing to wait for (already completed, abandoned); 404 unknown; 400 bad patch; 409 when the status cannot be ended (`initializing`).
+
+**Time up:** the coordinator tick calls `onTimeUp` when `remainingMs` reaches 0, which ends the interview with reason `time_up`. Ticks are 10 s apart, so the end can lag by up to 10 s.
+
+**Evaluator:**
+- Input sections (`<rubric>`, `<problem>`, `<transcript>`, `<code_changes>`, `<final_workspace>`, `<executions>`) are escaped with `escapeText`, and the prompt says they are data and not instructions. Caps: transcript 60k characters (per turn 3000 / 1200 / 500 for older turns), code changes 20k, final workspace 50k (16k per file). Hidden-test inputs and expected values are never included, only pass/fail counts.
+- One call to `generateStructuredJson`. Only `AI_OUTPUT_INVALID` triggers the single repair retry (the previous parse issue goes into the repair prompt); other provider errors fail at once. Two bad outputs raise `EvaluationError`.
+- `checkScorecard` normalises a parsed scorecard: dimension ids must equal the rubric ids and the labels come from the rubric; `overallScore` is clamped into the `hireSignal` band (strong_no_hire 0–19, no_hire 20–39, lean_no_hire 40–54, lean_hire 55–69, hire 70–84, strong_hire 85–100); each evidence quote is re-anchored (the claimed turn, then any candidate turn, then the final files with file path and line; an unfindable quote keeps its text and loses its anchor); timeline items with an unknown turn index are dropped.
+
+**Replay (`GET /interviews/:id/replay`):** `{ snapshots: [{ id, revision, createdAt, state }] }`, redacted by `redactForClient`. The client picks, for a candidate turn, the snapshot saved when that turn was sent; for an interviewer turn, the latest earlier candidate snapshot; before any snapshot it shows "Nothing had been saved". The last snapshot is the final workspace.
+
+**History (`GET /interviews`):** `InterviewSummaryDto` adds `problemTitle`, `hireSignal`, `overallScore`; filters `roundType`, `hireSignal`, `status`, `from`, `to`, `limit`, `offset`.
+
+**Detail (`GET /interviews/:id`):** `InterviewDetailDto { interview, turns, evaluationState, evaluation, problemTitle }`, with `evaluationState` one of `none | running | failed{message} | ready`. The report page polls it every 2 s only while `running`.
 
 ---
 
@@ -600,6 +624,7 @@ Both `claude` and `cursor-agent` emit NDJSON over `stdout`. Naive `chunk.toStrin
      `claude -p --output-format json (--resume | --session-id) <providerSessionId> --permission-mode plan --disallowed-tools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task" --disable-slash-commands --strict-mcp-config --json-schema '<ScorecardJsonSchema>'`
    - `--resume` is used only when a transcript exists. A fresh UUID with `--resume` fails with "No conversation found" (checked live).
    - Deviation from the first draft: `--tools ""` (and `--tools Read`) made the call hang until the timeout (checked live). Writes and network are denied by name instead, and plan mode still applies.
+   - **Working directory and timeout (checked live in Phase 7):** `claude --resume` finds a session by the directory it was started in, so the one-shot call runs with `cwd` = the interview workspace directory (`RunCommandOptions.cwd`); without it the call fails with "No conversation found". A scorecard takes 36–96 s, so the structured timeout is 300 s for both providers (it was 180 s). A failed call puts the first 300 characters of stderr/stdout into the error.
    - Parses `structured_output` and validates it through the caller's `parse` (for example `InterviewScorecardSchema.parse()`). A failure raises `AI_OUTPUT_INVALID`.
 
 ### 6.3 `CursorCliProvider` Detailed Design
@@ -961,6 +986,12 @@ flowchart LR
 - **Clock:** the countdown runs only while the interview is `active` and the socket is open, matching the backend's `InterviewClock`; the displayed time rounds up.
 - **Replies are plain text** until markdown rendering is added; this also keeps AI output from injecting HTML.
 - **Capability banner:** the backend's hint carries the install command for the missing CLI, and the banner shows it as is.
+
+### 10.2 As Built in Phase 7
+- **Routes:** `/interviews/:id/report`. The interview page moves to it when the status becomes `evaluating`, `completed` or `abandoned`. The report page has states for loading, not found, still active, abandoned, running ("Writing your scorecard…"), failed (message and "Try again", which calls end again) and completed.
+- **End button:** asks for confirmation, sends the editor's current patch with the request, and shows "Ending…" until the status changes. Errors go to the chat error bar.
+- **Report:** hire signal pill, score, summary, a dimension radar (SVG, no chart library) next to the per-dimension text with evidence quotes (a quote jumps the replay to its turn), strengths, improvements, reference solution, and the replay (turn list, timeline marks, workspace viewer with changed files, last run).
+- **History:** `HistoryList` with round, result and date filters; active and paused interviews link back to the interview, the others to the report.
 
 ### Key Frontend Performance Decisions
 1. **Uncontrolled Refs for Heavy Editors:**

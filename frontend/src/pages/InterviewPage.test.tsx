@@ -1,7 +1,7 @@
 // The interview screen against a fake socket and a fake REST client: streaming, sending,
 // reconnecting, refreshing mid-reply, and errors with retry (PLAN P5.8).
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InterviewDto, TurnDto, WsServerMessage } from '@ip/shared'
 import type { SessionDeps } from '../hooks/useInterviewSession'
 import { ApiError, type Api } from '../services/api'
@@ -28,6 +28,7 @@ interface Setup {
   turns?: TurnDto[]
   getInterview?: Api['getInterview']
   getProblem?: Api['getProblem']
+  endInterview?: Api['endInterview']
 }
 
 function deps(setup: Setup = {}): SessionDeps {
@@ -40,6 +41,11 @@ function deps(setup: Setup = {}): SessionDeps {
       execute: async () => {
         throw new Error('the interview page tests do not run code')
       },
+      endInterview:
+        setup.endInterview ??
+        (async () => {
+          throw new Error('this test does not end the interview')
+        }),
     },
     socket: { createSocket: factory.create, timers, recovery, random: () => 1 },
     newId: () => `client-${++ids}`,
@@ -535,5 +541,87 @@ describe('the clock, phase and pause', () => {
       text: 'Does this look right?',
       patch: { files: { 'solution.py': { content: 'x = 1\n' } } },
     })
+  })
+})
+
+describe('ending the interview', () => {
+  const ended = (status: 'evaluating' | 'abandoned') => ({
+    interview: makeInterview({ status }),
+    evaluationState: { state: 'running' } as const,
+  })
+
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/interviews/int-1')
+  })
+
+  it('asks first, sends the editor text with the request, and moves to the report', async () => {
+    const endInterview = vi.fn<Api['endInterview']>(async () => ended('evaluating'))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { socket } = await openPage({ endInterview })
+    connect(socket)
+    await waitFor(() => expect(editors.editors).toHaveLength(1))
+    act(() => editors.last.type('x = 1\n'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'End interview' }))
+
+    await waitFor(() => expect(endInterview).toHaveBeenCalledTimes(1))
+    expect(endInterview.mock.calls[0]?.[0]).toBe('int-1')
+    expect(endInterview.mock.calls[0]?.[1]).toMatchObject({
+      patch: { files: { 'solution.py': { content: 'x = 1\n' } } },
+    })
+    // The server then tells every tab the status changed; that is what moves the page.
+    serverSends(socket, { type: 'interview.status', status: 'evaluating' })
+    await waitFor(() => expect(window.location.pathname).toBe('/interviews/int-1/report'))
+  })
+
+  it('does nothing when the user cancels', async () => {
+    const endInterview = vi.fn<Api['endInterview']>(async () => ended('evaluating'))
+    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const { socket } = await openPage({ endInterview })
+    connect(socket)
+
+    fireEvent.click(screen.getByRole('button', { name: 'End interview' }))
+
+    expect(endInterview).not.toHaveBeenCalled()
+    expect(window.location.pathname).toBe('/interviews/int-1')
+  })
+
+  it('shows why it failed and lets the user try again', async () => {
+    const endInterview = vi
+      .fn<Api['endInterview']>()
+      .mockRejectedValueOnce(new ApiError('CONFLICT', 'A completed interview cannot be ended', 409))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { socket } = await openPage({ endInterview })
+    connect(socket)
+
+    fireEvent.click(screen.getByRole('button', { name: 'End interview' }))
+
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'A completed interview cannot be ended',
+    )
+    expect(
+      (screen.getByRole('button', { name: 'End interview' }) as HTMLButtonElement).disabled,
+    ).toBe(false)
+    expect(window.location.pathname).toBe('/interviews/int-1')
+  })
+
+  it('goes to the report when the clock ends the interview', async () => {
+    const { socket } = await openPage()
+    connect(socket)
+    serverSends(socket, { type: 'interview.status', status: 'evaluating' })
+    await waitFor(() => expect(window.location.pathname).toBe('/interviews/int-1/report'))
+  })
+
+  it('goes straight to the report for an interview that is already over', async () => {
+    await openPage({ interview: makeInterview({ status: 'completed' }) })
+    await waitFor(() => expect(window.location.pathname).toBe('/interviews/int-1/report'))
+  })
+
+  it('offers no End button once the interview is over', async () => {
+    const { socket } = await openPage()
+    connect(socket)
+    expect(screen.getByRole('button', { name: 'End interview' })).toBeTruthy()
+    serverSends(socket, { type: 'interview.status', status: 'completed' })
+    expect(screen.queryByRole('button', { name: 'End interview' })).toBeNull()
   })
 })

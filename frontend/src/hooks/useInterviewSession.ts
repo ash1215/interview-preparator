@@ -16,9 +16,19 @@ import { resetInterviewStores } from '../stores'
 
 export type LoadState = 'loading' | 'ready' | 'not_found' | 'error'
 
+/** The part of the REST client the session uses. The tests give it a smaller `getInterview`. */
+export interface SessionApi {
+  getInterview(
+    id: string,
+  ): Promise<Pick<Awaited<ReturnType<Api['getInterview']>>, 'interview' | 'turns'>>
+  getProblem: Api['getProblem']
+  execute: Api['execute']
+  endInterview: Api['endInterview']
+}
+
 /** Everything that touches the outside world, so tests can replace it. */
 export interface SessionDeps {
-  api?: Pick<Api, 'getInterview' | 'getProblem' | 'execute'>
+  api?: SessionApi
   socket?: Pick<ManagedSocketOptions, 'createSocket' | 'timers' | 'random' | 'recovery'>
   now?: () => number
   newId?: () => string
@@ -32,6 +42,12 @@ export interface InterviewSessionControls {
   stop(): void
   retry(): void
   pauseResume(action: 'pause' | 'resume'): void
+  /**
+   * Ends the interview and starts the scorecard, sending the editor's text with the request.
+   * Resolves `true` when the server accepted it; the page then moves to the report. A failure is
+   * shown in the chat's error bar and resolves `false`.
+   */
+  endInterview(): Promise<boolean>
   /** Sends the editor's text to the server. Returns `false` when offline (the editor keeps it pending). */
   syncWorkspace(patch: WorkspacePatch, clientRevision: number): boolean
   /**
@@ -211,6 +227,25 @@ export function useInterviewSession(
     socketRef.current?.send({ type: 'session.pause_resume', action })
   }, [])
 
+  const endInterview = useCallback(async (): Promise<boolean> => {
+    const api = depsRef.current.api ?? defaultApi
+    const current = editorRef.current?.snapshot()
+    try {
+      await api.endInterview(interviewId, current ? { patch: current.patch } : {})
+      return true
+    } catch (err) {
+      useChatStreamStore.getState().setError({
+        code:
+          err instanceof ApiError && err.code !== 'NETWORK' && err.code !== 'BAD_RESPONSE'
+            ? err.code
+            : 'INTERNAL_ERROR',
+        message: err instanceof Error ? err.message : 'Could not end the interview',
+        recoverable: false,
+      })
+      return false
+    }
+  }, [interviewId])
+
   const syncWorkspace = useCallback(
     (patch: WorkspacePatch, clientRevision: number): boolean =>
       socketRef.current?.send({ type: 'workspace.sync', clientRevision, patch }) ?? false,
@@ -228,6 +263,7 @@ export function useInterviewSession(
     stop,
     retry,
     pauseResume,
+    endInterview,
     syncWorkspace,
     attachEditor,
   }
