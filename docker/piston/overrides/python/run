@@ -1,0 +1,3 @@
+#!/bin/bash
+# Entry file first; the rest of the arguments are the program's own.
+python3.12 -B "$@"

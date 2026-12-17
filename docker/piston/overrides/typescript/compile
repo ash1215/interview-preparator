@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Compile every .ts file in the sandbox directory (the file list Piston passes is not used, so
+# data files such as cases.txt cannot confuse the compiler). ES2022 and CommonJS, non-strict:
+# a candidate's code should not fail for missing annotations.
+tsc --target ES2022 --lib ES2022,DOM --module commonjs --skipLibCheck --noEmitOnError false *.ts

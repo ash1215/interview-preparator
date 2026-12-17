@@ -2,11 +2,14 @@
 // `providerSessionId` and the interviewer guide are dropped here, in one place.
 import {
   DifficultySchema,
+  FunctionProblemSpecSchema,
   RoundTypeSchema,
   type InterviewDto,
   type ProblemDto,
+  type ProblemTestsInfo,
   type TurnDto,
 } from '@ip/shared'
+import { HARNESS_LANGUAGES } from '../execution/harness/common'
 import type { InterviewRow, ProblemRow, TurnRow } from './schema'
 
 export function toInterviewDto(row: InterviewRow): InterviewDto {
@@ -55,5 +58,20 @@ export function toProblemDto(row: ProblemRow): ProblemDto {
     topics: row.topics,
     promptMarkdown: row.promptMarkdown,
     starterFiles: row.starterFiles,
+    tests: toTestsInfo(row.testHarness),
+  }
+}
+
+function toTestsInfo(harness: unknown): ProblemTestsInfo | null {
+  const parsed = FunctionProblemSpecSchema.safeParse(harness)
+  if (!parsed.success) return null
+  const spec = parsed.data
+  return {
+    params: spec.params.map((p) => ({ name: p.name, type: p.type })),
+    returns: spec.returns,
+    sampleInput: JSON.stringify(spec.samples[0]?.args ?? []),
+    sampleCount: spec.samples.length,
+    hasHiddenTests: spec.hidden.length > 0,
+    languages: [...HARNESS_LANGUAGES],
   }
 }

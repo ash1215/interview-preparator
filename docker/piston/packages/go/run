@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+
+mv $1 $1.go
+filename=$1.go
+shift
+# Seed the sandbox build cache with the pre-warmed std library (built at install time by gowarm/warm.sh).
+cp -r "$GO_WARM_CACHE" "$PWD/gocache" 2>/dev/null || true
+GOCACHE=$PWD/gocache go run $filename "$@"

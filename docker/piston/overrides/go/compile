@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Seed the sandbox build cache with the standard library built at install time, then build every
+# .go file in the directory into one program.
+cp -r "$GO_WARM_CACHE" "$PWD/gocache" 2>/dev/null || true
+GOCACHE="$PWD/gocache" go build -o ip_program *.go && chmod +x ip_program

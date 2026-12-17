@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Upstream appends ".js" to the file name; ours already has it.
+node "$@"

@@ -177,15 +177,34 @@ describe('initial workspaces', () => {
 })
 
 describe('twist', () => {
-  it('only LLD with the flag on has a twist', () => {
+  it('LLD with the flag on and DSA with follow-ups have a twist', () => {
     const lld = bindRound('lld', parseRoundConfig('lld', { extensibilityTwist: true }))
     expect(lld.twistDirective(null)).toMatch(/ONE new requirement/)
     expect(bindRound('lld', { extensibilityTwist: false }).twistDirective(null)).toBeNull()
-    expect(bindRound('dsa', {}).twistDirective(null)).toBeNull()
+    expect(bindRound('dsa', {}).twistDirective(null)).toMatch(/ONE follow-up/)
+    expect(bindRound('dsa', { questionStructure: 'two_questions' }).twistDirective(null)).toBeNull()
     expect(bindRound('hld', {}).twistDirective(null)).toBeNull()
   })
 
   it('starts at the documented fraction', () => {
     expect(TWIST_START_FRACTION).toBe(0.62)
+  })
+})
+
+describe('DSA execution guidance', () => {
+  const prompt = (
+    executionMode: 'runnable_with_tests' | 'runnable_custom_only' | 'dry_run_no_exec',
+  ) => bindRound('dsa', { executionMode }).buildSystemPrompt({ problem: null, voiceActive: false })
+
+  it('keeps hidden tests hidden and ties replies to the real output', () => {
+    const text = prompt('runnable_with_tests')
+    expect(text).toMatch(/Hidden tests show pass or fail only/)
+    expect(text).toMatch(/Never reveal/)
+    expect(text).toMatch(/line numbers/)
+  })
+
+  it('differs for the other execution modes', () => {
+    expect(prompt('runnable_custom_only')).toMatch(/no test suite/)
+    expect(prompt('dry_run_no_exec')).toMatch(/cannot be executed/)
   })
 })

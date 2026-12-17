@@ -82,10 +82,14 @@ interview-preparator/
 │       │   ├── cursorCliProvider.ts    # create-chat + --resume --mode ask --stream-partial-output deduplicator
 │       │   └── sdkProviderBase.ts      # Base class + ConversationHydrator for future API-key providers
 │       ├── execution/
-│       │   ├── types.ts                # CodeRunner interface
-│       │   ├── harnessBuilder.ts       # Wraps candidate DSA/LLD code w/ test & concurrency stress drivers
+│       │   ├── types.ts                # CodeRunner interface, limits, SandboxError
+│       │   ├── registry.ts             # CodeRunnerRegistry (piston | local | fake)
+│       │   ├── executionService.ts     # POST /interviews/:id/execute: modes, language, one run at a time
+│       │   ├── harness/                # Per-language test wrappers (python, javascript, java, cpp, go) + starters
+│       │   ├── cases.ts, functionRun.ts# Spec cases -> harness -> verdict, shared with the problem-bank check
+│       │   ├── verdicts.ts             # Harness events + sandbox outcome -> Accepted / WA / CE / RE / TLE
 │       │   ├── pistonRunner.ts         # HTTP client to local Piston Docker isolate sandbox
-│       │   └── localSubprocessRunner.ts# Opt-in local fallback w/ timeout & output cap
+│       │   └── localSubprocessRunner.ts# Opt-in local fallback w/ timeout & output cap (weaker isolation)
 │       ├── voice/
 │       │   ├── voiceTurnController.ts  # Per-connection VAD + echo-guard + thinking-pause state machine
 │       │   ├── sileroVad.ts            # ONNX Runtime Node Silero VAD v5 wrapper
@@ -800,38 +804,58 @@ Rules:
 
 > **Spike 4 findings (Apple Silicon):** Piston's image and runtime packages are x86_64. On Apple Silicon, the Colima VM must use `--vz-rosetta`. Under QEMU emulation, `isolate`'s `CLONE_NEWUSER` fails with `EINVAL` and every run returns "clone failed". Docker Desktop may be blocked by IT, so Colima + Docker CLI is the supported path. The corporate TLS proxy (Zscaler) must have its root CA trusted by the Colima VM.
 >
-> **Runtime packages (`P6.2`):** the shipped Piston index is stale (Java 15, Go 1.16, gcc 10.2, Rust ≤1.68). Java 21.0.13, Go 1.27.5 and Rust 1.100.1 were built as custom packages from vendor tarballs and served from a local index (`PISTON_REPO_URL`). Package files must be world-readable and executable (`a+rX`). Go needs a pre-warmed build cache, copied into each sandbox, because a cold `go run` uses about 10 s of CPU. The Piston container runs with `PISTON_MAX_FILE_SIZE=20000000` to fit that cache. C++ is still gcc 10.2 with the hard-coded `-std=c++17`. Measured under default limits: hello-world takes 0.9–1.4 s, timeouts are enforced with SIGKILL, and network is blocked for all four languages.
+> **Runtime packages (as built in Phase 6):** the shipped Piston index is stale (Java 15, Go 1.16, gcc 10.2, Rust ≤1.68). Java 21.0.13, Go 1.27.5 and Rust 1.100.1 are custom packages built from vendor tarballs by `docker/piston/build-packages.sh` and served from a local index (`PISTON_REPO_URL`); Python 3.12.0, Node 20.11.1, TypeScript 5.0.3 and gcc 10.2 come from the upstream index. Package files must be world-readable and executable (`a+rX`). Go needs a pre-warmed build cache, copied into each sandbox, because a cold `go build` uses about 10 s of CPU (`install-runtimes.sh` warms it). C++ is gcc 10.2, C++17, `-O2`. `docker/piston/README.md` is the setup guide.
+>
+> **Piston settings (`docker-compose.yml`):** Piston refuses requests that ask for more than its own limits, so the limits are raised above what the backend asks for: run timeout 15 s, compile timeout 30 s, output 1 MiB, 256 processes (a fork bomb hits this wall and the sandbox stays usable), file size 20 MB, networking off. Piston's HTTP API also rejects request bodies over 100 KB, which the largest hidden cases exceed, so the compose file patches its body limit to 5 MB at start-up. The port is bound to `127.0.0.1` because the sandbox has no authentication.
+>
+> **Script overrides:** Piston's stock `compile`/`run` scripts append file extensions and compile only the first file. `docker/piston/overrides/<language>/{compile,run}` replace them (`apply-overrides.sh`): every source in the directory is compiled, and the file list Piston passes is ignored. This is what makes the harness layouts below work.
 
 ### 8.1 Pluggable `CodeRunner` Contract (`backend/src/execution/types.ts`)
+
+A runner executes one request and reports what happened. It knows nothing about problems, test cases or verdicts. The registry picks the runner from `IP_CODE_RUNNER` (`piston`, the default, or `local`).
 
 ```ts
 export interface ExecutionRequest {
   language: SupportedLanguage
-  files: { name: string; content: string }[]
-  entryFile: string
+  files: { name: string; content: string }[]   // the first file is the entry point
   stdin?: string
-  compileTimeoutMs: number       // Default: 10_000 ms
-  runTimeoutMs: number           // Default: 3_000 ms (DSA), 8_000 ms (LLD concurrency)
-  memoryLimitBytes: number       // Default: 256 MiB (512 MiB for JVM)
-  compilerFlags?: string[]       // e.g. ['-fsanitize=thread', '-O1'] for C++, ['-race'] for Go
+  compileTimeoutMs: number   // default 10_000
+  runTimeoutMs: number       // default 5_000
+  memoryLimitBytes: number   // default 256 MiB (512 MiB for Java)
 }
 
 export interface RawExecutionOutput {
-  compileExitCode?: number
-  compileStderr?: string
-  runExitCode: number
-  stdout: string
-  stderr: string
-  timedOut: boolean
-  oomKilled: boolean
+  compile?: { exitCode: number; output: string; timedOut: boolean }   // languages with a compile step
+  run?: {                                                              // absent when compilation failed
+    exitCode: number | null; signal: string | null
+    stdout: string; stderr: string
+    timedOut: boolean; oomKilled: boolean; outputLimitExceeded: boolean
+  }
   durationMs: number
+}
+
+export interface CodeRunner {
+  readonly id: string
+  supportsLanguage(language: SupportedLanguage): boolean
+  run(request: ExecutionRequest, signal?: AbortSignal): Promise<RawExecutionOutput>
 }
 ```
 
+- `PistonRunner` (default) talks to the sandbox over HTTP, keeps at most 64 KB of each output stream, and turns an unreachable or slow sandbox into `SandboxError` (`SANDBOX_UNAVAILABLE` 503, `SANDBOX_TIMEOUT` 504). `FakeCodeRunner` is the test double.
+- `LocalSubprocessRunner` is an explicit opt-in with **weaker isolation**: a temp directory, a minimal environment, a process-group kill on timeout and an output cap, but no memory, filesystem or network isolation. TypeScript is not supported there.
+- `ExecutionService` (`POST /interviews/:id/execute`) checks that the interview is an active DSA round, applies the `executionMode` rule (`dry_run_no_exec` → 409 `EXECUTION_DISABLED`; `runnable_custom_only` allows only `custom_stdin`), picks the language, allows one run per interview at a time (409 `CONFLICT`), runs, stores the result in `execution_runs`, and puts it in the live workspace cache so the next turn's `<execution_result>` carries it.
+- The request is `{ runKind, customInput?, language?, patch? }`. `language` lets the editor run a language other than the round's configured one. `patch` is the editor's text, applied to the workspace before the run, because the editor's own `workspace.sync` may still be waiting for its debounce and a run must read the text that is on screen.
+
+**Verdicts** (`verdicts.ts`): `Accepted`, `Wrong Answer`, `Compile Error`, `Runtime Error`, `TLE`, and `ok` for a custom run that finished. A compiler failure or a syntax error found while loading the file is a compile error (stack frames and sandbox paths are stripped). Hidden cases are stored and returned as name and pass/fail only; expected values of hidden cases never leave the backend. Expected and actual values shown for a visible case are cut at 4000 characters, and stdout/stderr at 64 KB.
+
 ### 8.2 Harness Construction Across DSA & LLD Modes
 
-1. **DSA Harness (`harnessBuilder.ts`):**
-   - *Sample / Hidden Test Mode:* Rather than spawning `K` separate containers for `K` test cases (which costs `K * JVM_startup`), `harnessBuilder` generates a single wrapper runner (`__runner__.py` / `Runner.java` / `runner.cpp`) that executes all test cases in one container invocation, recording per-case JSON verdicts separated by a random per-run delimiter boundary token (`__IP_CASE_8f3a__`) so candidate `print()` debug logs (`stdout`) stay cleanly separated from return-value comparisons!
+1. **DSA Harness (`execution/harness/`):**
+   - *Problem spec:* a bundled problem (`backend/content/problems/<slug>/`) is a typed function signature (parameter and return types from `int`, `bool`, `string`, `int[]`, `string[]`, `int[][]`), a compare mode (`exact`, `unordered`, `unordered_deep`), sample cases and hidden cases. Starter code for every language is generated from the spec, so a problem is written once.
+   - *One process per run:* rather than one container per case, a single runner executes every case and prints one JSON event per case (`{i, actual}`, `{i, error}`, `{done}`, `{compileError}`, `{fatal}`). Each event is `\n<delimiter><json>\n`, where the delimiter is a random per-run token (`__IP_<16 hex>__`). Anything else the candidate prints stays ordinary stdout, and a printed line without this run's token is not an event, so output cannot forge a pass. The runner prints results in canonical JSON; the backend compares them with the canonicalized expected value, so expected and hidden answers never enter the sandbox (the cases file holds arguments only).
+   - *Layouts, chosen to keep the candidate's line numbers:* Python `__runner__.py` imports `solution.py`; JavaScript, TypeScript and C++ put the candidate's code first in one file with the runner after it; Java is `Main.java` + `Solution.java`; Go is `ip_runner.go` + `solution.go`. Rust has no harness yet: a Rust workspace can be run as a program, not judged against tests.
+   - *Custom run:* for a function problem the input is a JSON array of arguments (empty means the first sample), validated against the spec and run through the same runner; the console shows the returned value. For a problem without a signature the input is sent to standard input.
+   - *Self-check:* `npm run problems:check -w @ip/backend [-- --starters]` runs every reference solution through the real sandbox (sample and hidden cases must be `Accepted`) and, with `--starters`, every starter in every language.
 2. **LLD `skeleton_and_core` Mode:**
    - Starter files define interfaces and empty default methods (`throw new UnsupportedOperationException("TODO")` / `pass`).
    - Test suite is partitioned into `@CoreTest` (executed and required) vs `@OptionalHelperTest` (skipped when `codeExpectation === 'skeleton_and_core'`).

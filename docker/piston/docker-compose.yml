@@ -1,0 +1,54 @@
+# Piston code sandbox for the DSA and LLD rounds (DESIGN §8.1). Start it with
+#   docker compose -f docker/piston/docker-compose.yml up -d
+# then run `docker/piston/install-runtimes.sh` once. See README.md in this directory.
+name: ip-piston
+
+services:
+  piston:
+    image: ghcr.io/engineer-man/piston
+    container_name: piston_api
+    # Piston isolates each run with its own sandbox (isolate, cgroups, namespaces), which needs this.
+    privileged: true
+    restart: unless-stopped
+    ports:
+      # Loopback only: the sandbox runs arbitrary code and has no authentication.
+      - '127.0.0.1:${IP_PISTON_PORT:-5003}:2000'
+    volumes:
+      - piston-data:/piston
+    # Piston's HTTP API accepts request bodies of 100 KB at most, and the larger test cases are
+    # bigger than that. Raise the limit in its source before starting it as usual.
+    command:
+      - bash
+      - -c
+      - >-
+        sed -i 's/body_parser.json()/body_parser.json({ limit: "5mb" })/' /piston_api/src/index.js
+        && exec /piston_api/src/docker-entrypoint.sh
+    environment:
+      PISTON_REPO_URL: http://piston_pkgs:8000/index
+      # Piston's own limits cap what a request may ask for; the backend asks for less.
+      PISTON_RUN_TIMEOUT: '15000'
+      PISTON_RUN_CPU_TIME: '15000'
+      PISTON_COMPILE_TIMEOUT: '30000'
+      PISTON_COMPILE_CPU_TIME: '30000'
+      PISTON_OUTPUT_MAX_SIZE: '1048576'
+      PISTON_MAX_PROCESS_COUNT: '256'
+      PISTON_MAX_OPEN_FILES: '2048'
+      PISTON_MAX_FILE_SIZE: '20000000'
+      PISTON_DISABLE_NETWORKING: 'true'
+    depends_on:
+      - pkgs
+
+  # Serves the runtime packages (and their index) that `build-packages.sh` produced.
+  pkgs:
+    image: python:3-alpine
+    container_name: piston_pkgs
+    restart: unless-stopped
+    working_dir: /srv
+    command: python -m http.server 8000
+    volumes:
+      - ${IP_PISTON_PKGS_DIR:-${HOME}/ip-piston-pkgs}:/srv:ro
+
+volumes:
+  piston-data:
+    # Reuse the volume that already holds installed runtimes, if there is one.
+    name: piston-data

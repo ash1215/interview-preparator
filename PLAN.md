@@ -207,21 +207,41 @@ Legend: `[x]` done · `[ ]` todo · **Deps** = must be finished first · **Gate*
 ## Phase 6 — DSA round (MVP core)
 **Deps:** Phase 5. **Goal:** complete DSA interview with runnable code, tests and AI awareness of code + output.
 
-- [ ] `P6.1` `docker-compose.yml` for Piston with host port from `${IP_PISTON_PORT:-5003}`; runtime install script/doc for needed languages
-- [ ] `P6.2` `execution/types.ts` (`CodeRunner`, `ExecutionRequest`, `RawExecutionOutput`), `CodeRunnerRegistry`
-- [ ] `P6.3` `pistonRunner.ts` (limits: time, memory, process count, stdout cap 64 KB, network off) and `FakeCodeRunner`
-- [ ] `P6.4` `localSubprocessRunner.ts` — explicit opt-in, temp dir, hard timeout, output cap; clearly labelled as weaker isolation
-- [ ] `P6.5` `harnessBuilder.ts` for DSA: single-process multi-case wrapper per language (Python, TS/JS, Java, C++, Go first), per-run random delimiter separating user `print` output from case verdicts
-- [ ] `P6.6` Verdict mapping: Accepted / Wrong Answer / Compile Error / Runtime Error / TLE; persisted in `execution_runs`
-- [ ] `P6.7` `POST /interviews/:id/execute` (custom stdin, sample tests, hidden tests); result stored in the live workspace cache
-- [ ] `P6.8` Problem bank loader from `backend/content/problems/` into `problems`; **seed 15–20 DSA problems** with starters, sample + hidden cases, and interviewer guides; reference-solution self-check script that verifies each problem's tests
-- [ ] `P6.9` `dsaBlueprint.ts`: config schema, phases (Clarify → Approach → Code → Dry Run → Follow-up), system prompt, context extractor (code + diff + latest execution), rubric
-- [ ] `P6.10` DSA UI: problem panel (Markdown + math), `MonacoIdePanel` (lazy-loaded, language switch, autocomplete level), console tabs, Run / Run Tests
-- [ ] `P6.11` Debounced `workspace.sync` from Monaco via uncontrolled ref; synchronous flush read on send
-- [ ] `P6.12` `executionMode` handling: `dry_run_no_exec` hides Run; `runnable_custom_only` hides tests
-- [ ] `P6.13` Tests: each verdict path, runaway output truncated, infinite loop killed, forkbomb contained, harness delimiter cannot be spoofed by user output
+- [x] `P6.1` `docker-compose.yml` for Piston with host port from `${IP_PISTON_PORT:-5003}`; runtime install script/doc for needed languages
+  - Note: `docker/piston/` has the compose file, `build-packages.sh` (Java/Go/Rust packages and the index), `install-runtimes.sh` (installs, warms the Go cache, applies overrides), `apply-overrides.sh` and a README. Piston's own limits had to be raised (run 15 s, compile 30 s, 256 processes, 1 MiB output, 20 MB files) and its 100 KB request-body limit patched to 5 MB at start-up, because the largest hidden cases did not fit. The port is bound to loopback. `build-packages.sh` was written from the steps done by hand in the Phase 0 spike; its download URLs were checked, but the script was not re-run end to end (about 600 MB of downloads).
+- [x] `P6.2` `execution/types.ts` (`CodeRunner`, `ExecutionRequest`, `RawExecutionOutput`), `CodeRunnerRegistry`
+  - Note: `RawExecutionOutput` is `{compile?, run?, durationMs}` (structured outcomes) rather than the flat shape first sketched; DESIGN §8.1 now matches the code. `IP_CODE_RUNNER` (`piston` | `local`) picks the runner.
+- [x] `P6.3` `pistonRunner.ts` (limits: time, memory, process count, stdout cap 64 KB, network off) and `FakeCodeRunner`
+- [x] `P6.4` `localSubprocessRunner.ts` — explicit opt-in, temp dir, hard timeout, output cap; clearly labelled as weaker isolation
+  - Note: no memory, filesystem or network isolation (stated in DESIGN §8.1); TypeScript is not supported by it.
+- [x] `P6.5` the harness (`execution/harness/`, not a single `harnessBuilder.ts`): single-process multi-case wrapper per language (Python, TS/JS, Java, C++, Go first), per-run random delimiter separating user `print` output from case verdicts
+  - Note: problems are typed function specs, so the wrapper is generated from the spec. Expected values never enter the sandbox (the runner prints canonical JSON and the backend compares). Candidate code comes first in the file for JS/TS/C++, so line numbers in errors are the candidate's. **Rust has no test harness**: a Rust workspace can be run as a program only. Phase 8's stress harnesses will extend this folder.
+- [x] `P6.6` Verdict mapping: Accepted / Wrong Answer / Compile Error / Runtime Error / TLE; persisted in `execution_runs`
+- [x] `P6.7` `POST /interviews/:id/execute` (custom stdin, sample tests, hidden tests); result stored in the live workspace cache
+  - Note: the request also takes `language` and `patch`. The patch is the editor's text, applied before the run, so a run never reads text older than what is on screen. Added `GET /interviews/:id/problem` (the statement, starters and test info; never the interviewer guide or hidden cases) and the error codes `EXECUTION_DISABLED` and `UNSUPPORTED_LANGUAGE`.
+- [x] `P6.8` Problem bank loader from `backend/content/problems/` into `problems`; **seed 15–20 DSA problems** with starters, sample + hidden cases, and interviewer guides; reference-solution self-check script that verifies each problem's tests
+  - Note: 20 problems (easy/medium/hard) are seeded at every start (`IP_PROBLEMS_DIR`); a curated-bank round picks one by difficulty and topic (`adaptive` = medium). `npm run problems:check -w @ip/backend` runs every reference solution through the real sandbox; `-- --starters` also runs every starter in all six harness languages. Both pass for all 20 problems. Hidden cases are generated data (large files, ignored by Prettier).
+- [x] `P6.9` `dsaBlueprint.ts`: config schema, phases (Clarify → Approach → Code → Dry Run → Follow-up), system prompt, context extractor (code + diff + latest execution), rubric
+  - Note: the config schema, phases, and the code/diff/execution context were already built in Phases 3 and 4. Phase 6 added the execution wording per mode (quote the actual output and the candidate's line numbers; hidden tests are pass/fail only and never revealed; do not claim a result without a run) and a follow-up directive for `single_with_followups` (none for `two_questions`). **The rubric is deferred to Phase 8** (scorecard), where its consumer is built.
+- [x] `P6.10` DSA UI: problem panel (Markdown + math), `MonacoIdePanel` (lazy-loaded, language switch, autocomplete level), console tabs, Run / Run Tests
+  - Note: Monaco is bundled locally (no CDN) and loaded only by the DSA page (a separate 4 MB chunk). The problem statement is rendered with `react-markdown` + KaTeX, which does not render raw HTML. Buttons are Run, Run tests and Submit (hidden tests). Autocomplete (off / basic / full) is a browser-only setting. The editor sits behind a small `CodeEditor` interface so tests use a fake. Switching language keeps the code of each language; only the language shown is in the workspace the AI sees.
+- [x] `P6.11` Debounced `workspace.sync` from Monaco via uncontrolled ref; synchronous flush read on send
+  - Note: `EditorSync` sends 600 ms after the last change. A chat message, the server's `workspace.request_flush` and a run all read the text from the editor at that moment, so none can lag a keystroke. Checked live: code edited in the same instant as the message was seen by the AI.
+- [x] `P6.12` `executionMode` handling: `dry_run_no_exec` hides Run; `runnable_custom_only` hides tests
+  - Note: enforced in the UI and in the backend (409 `EXECUTION_DISABLED`).
+- [x] `P6.13` Tests: each verdict path, runaway output truncated, infinite loop killed, forkbomb contained, harness delimiter cannot be spoofed by user output
+  - Note: unit tests use `FakeCodeRunner` and a simulator of the harness protocol. A conformance suite (`test/execution/conformance.test.ts`, runs only with `IP_TEST_PISTON_URL`) runs reference solutions and starters in all six languages, and the failure cases (wrong answer, exceptions with line numbers, compile errors, endless loop, output flood, early exit, forged result line, fork bomb followed by a normal run, deep recursion) against the real sandbox.
 
 **Gate:** run a full DSA interview: AI cites the candidate's line numbers and the actual failing test output in its replies; `executionMode` variants behave; all seeded problems pass the reference-solution check.
+
+**Phase 6 gate status: PASSED** (2026-12-17), driven through the in-IDE browser against the real Claude CLI and the real Piston sandbox:
+- A curated Valid Parentheses round. Run tests gave `Wrong Answer`, 3 of 5 passed, with expected and actual values. The interviewer named the failing samples (`"(]"` and `"([)]"`), and when asked which line, said "Line 2". Code edited in the same instant as a message was seen by the AI (it reported line 3, `undefined_name`). Submit gave `Runtime Error` with `NameError ... (solution.py, line 3)`; the interviewer cited line 3 and refused to say anything about hidden inputs.
+- After a page reload the code, the last run and the chat were back. Switching to JavaScript was saved: the reload opened the JavaScript file.
+- `dry_run_no_exec`: no Run button, no console, a notice. `runnable_custom_only`: Run only, no Tests tab, and the returned value is shown.
+- All 20 problems: reference solution accepted on every sample and hidden case, and every starter in every language runs. Typecheck, lint and Prettier clean. Shared 59, backend 490 passed (62 live/skipped by default), frontend 144 passed.
+- Found and fixed while doing this: Piston's 100 KB request-body limit (the failing problems had large hidden cases), a custom run of a function problem showed "printed nothing" instead of the returned value, and Python's recursion limit (raised to 20000 in the runner).
+- Not covered: Rust tests (no harness), the Go warm-cache cost per run (not measured), `build-packages.sh` re-run from scratch, running the interview against Cursor Agent (only Claude was driven this phase).
+- Observation: the chat shows AI replies as plain text, so Markdown the interviewer writes (`**Problem:**`, backticks) is visible as raw characters. The statement panel already has a Markdown renderer; reusing it for chat is a small follow-up.
 
 ---
 

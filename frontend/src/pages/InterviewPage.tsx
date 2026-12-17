@@ -1,6 +1,7 @@
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { InterviewChatPanel } from '../components/InterviewChatPanel'
 import { Link } from '../components/Link'
+import { DsaWorkspace, type IdeDeps } from '../components/DsaWorkspace'
 import { WorkspacePlaceholder } from '../components/WorkspacePlaceholder'
 import { roundLabel } from '../lib/format'
 import { useInterviewSession, type SessionDeps } from '../hooks/useInterviewSession'
@@ -27,8 +28,18 @@ function TopBar() {
   )
 }
 
-export function InterviewPage({ interviewId, deps }: { interviewId: string; deps?: SessionDeps }) {
+export function InterviewPage({
+  interviewId,
+  deps,
+  ide,
+}: {
+  interviewId: string
+  deps?: SessionDeps
+  /** Replaceable in tests: the code editor and its timers. */
+  ide?: IdeDeps
+}) {
   const session = useInterviewSession(interviewId, deps)
+  const interview = useSessionStore((s) => s.interview)
 
   if (session.load === 'loading') {
     return (
@@ -54,19 +65,31 @@ export function InterviewPage({ interviewId, deps }: { interviewId: string; deps
     )
   }
 
+  const isDsa = interview?.roundType === 'dsa'
+
   return (
     <div className="interview">
       <TopBar />
       <PanelGroup
         direction="horizontal"
         className="interview__panels"
-        autoSaveId="interview-layout"
+        autoSaveId={isDsa ? 'interview-layout-dsa' : 'interview-layout'}
       >
-        <Panel defaultSize={55} minSize={25}>
-          <WorkspacePlaceholder />
+        <Panel defaultSize={isDsa ? 68 : 55} minSize={25}>
+          {isDsa && interview ? (
+            <DsaWorkspace
+              key={interviewId}
+              interview={interview}
+              controls={session}
+              api={deps?.api}
+              ide={ide}
+            />
+          ) : (
+            <WorkspacePlaceholder />
+          )}
         </Panel>
         <PanelResizeHandle className="resize-handle" />
-        <Panel defaultSize={45} minSize={25}>
+        <Panel defaultSize={isDsa ? 32 : 45} minSize={20}>
           <InterviewChatPanel controls={session} />
         </Panel>
       </PanelGroup>

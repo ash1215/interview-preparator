@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+
+# Rust installed with its own sysroot, so no -L flags are needed
+rustc -o binary "$@"
+chmod +x binary

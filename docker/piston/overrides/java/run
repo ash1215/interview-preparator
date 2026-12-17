@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# The first file names the class that holds `main`.
+class="${1%.java}"
+shift
+java -Xss64m -cp . "$class" "$@"

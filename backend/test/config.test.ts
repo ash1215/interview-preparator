@@ -90,6 +90,16 @@ describe('loadConfig', () => {
     )
   })
 
+  it('uses the isolated runner unless the weaker local one is asked for', () => {
+    expect(loadConfig({ env: {}, envFile: false }).codeRunner).toBe('piston')
+    expect(loadConfig({ env: { IP_CODE_RUNNER: 'local' }, envFile: false }).codeRunner).toBe(
+      'local',
+    )
+    expect(() => loadConfig({ env: { IP_CODE_RUNNER: 'docker' }, envFile: false })).toThrow(
+      ConfigError,
+    )
+  })
+
   it('ignores a missing .env file', () => {
     const cfg = loadConfig({ env: {}, envFile: path.join(dir, 'does-not-exist.env') })
     expect(cfg.backendPort).toBe(5001)

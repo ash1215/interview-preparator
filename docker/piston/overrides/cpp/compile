@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# C++ only. All .cpp files, C++17, optimised like a judge would.
+g++ -std=c++17 -O2 -o a.out *.cpp && chmod +x a.out

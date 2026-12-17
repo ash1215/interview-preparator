@@ -7,6 +7,9 @@ import type { Config } from '../config/default'
 import { createDefaultProviders } from './ai/defaultProviders'
 import type { AiProviderRegistry } from './ai/registry'
 import type { DatabaseHandle } from './db/client'
+import { createDefaultRunners } from './execution/defaultRunners'
+import { ExecutionService } from './execution/executionService'
+import type { CodeRunnerRegistry } from './execution/registry'
 import { createRepositories } from './db/repositories'
 import type { Logger } from './logger'
 import { createOrchestrator, type Orchestrator } from './orchestrator/orchestrator'
@@ -23,6 +26,8 @@ export interface BackendDeps {
   capabilities?: CapabilityService
   /** AI providers by id. Defaults to the real Claude and Cursor CLIs; tests pass mocks. */
   providers?: AiProviderRegistry
+  /** Code runners. Defaults to the one `IP_CODE_RUNNER` names; tests pass a fake. */
+  runners?: CodeRunnerRegistry
   /** Override the heartbeat interval (tests). */
   heartbeatMs?: number
   /** Clock and timer seams for the orchestrator (tests). */
@@ -70,6 +75,12 @@ export function createBackend(deps: BackendDeps): Backend {
     now: deps.now,
     scheduler: deps.scheduler,
   })
+  const execution = new ExecutionService({
+    repos,
+    workspaces: orchestrator.workspaces,
+    runners: deps.runners ?? createDefaultRunners(config),
+    log,
+  })
   hub.setSessionSource({
     activeStream: (interviewId) => orchestrator.activeStream(interviewId),
     workspace: (interviewId) => orchestrator.workspaceForClient(interviewId),
@@ -88,6 +99,7 @@ export function createBackend(deps: BackendDeps): Backend {
     capabilities,
     policy,
     orchestrator,
+    execution,
     log,
   })
   const server = http.createServer(app)

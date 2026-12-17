@@ -14,17 +14,20 @@ import {
   makeTurn,
   type FakeSocket,
 } from '../test/fakes'
+import { createFakeEditors, type FakeEditors } from '../test/fakeEditor'
 import { InterviewPage } from './InterviewPage'
 
 let factory: FakeSocketFactory
 let timers: ManualTimers
 let recovery: ManualRecovery
 let ids: number
+let editors: FakeEditors
 
 interface Setup {
   interview?: InterviewDto
   turns?: TurnDto[]
   getInterview?: Api['getInterview']
+  getProblem?: Api['getProblem']
 }
 
 function deps(setup: Setup = {}): SessionDeps {
@@ -33,6 +36,10 @@ function deps(setup: Setup = {}): SessionDeps {
       getInterview:
         setup.getInterview ??
         (async () => ({ interview: setup.interview ?? makeInterview(), turns: setup.turns ?? [] })),
+      getProblem: setup.getProblem ?? (async () => null),
+      execute: async () => {
+        throw new Error('the interview page tests do not run code')
+      },
     },
     socket: { createSocket: factory.create, timers, recovery, random: () => 1 },
     newId: () => `client-${++ids}`,
@@ -41,7 +48,13 @@ function deps(setup: Setup = {}): SessionDeps {
 
 /** Renders the page and waits for it to open its socket. */
 async function openPage(setup: Setup = {}) {
-  const view = render(<InterviewPage interviewId="int-1" deps={deps(setup)} />)
+  const view = render(
+    <InterviewPage
+      interviewId="int-1"
+      deps={deps(setup)}
+      ide={{ createEditor: editors.factory, timers }}
+    />,
+  )
   await waitFor(() => expect(factory.sockets.length).toBeGreaterThan(0))
   return { view, socket: factory.last }
 }
@@ -72,6 +85,7 @@ beforeEach(() => {
   timers = new ManualTimers()
   recovery = new ManualRecovery()
   ids = 0
+  editors = createFakeEditors()
 })
 
 describe('loading and connecting', () => {
@@ -118,12 +132,13 @@ describe('loading and connecting', () => {
     expect(turnTexts().join('|')).toContain('message 1')
   })
 
-  it('shows what the server has: phase, workspace file and round settings', async () => {
+  it('shows what the server has: the phase and the code in the editor', async () => {
     const { socket } = await openPage()
     connect(socket)
     expect(screen.getByLabelText('Current phase').textContent).toContain('Clarify')
-    expect(screen.getByLabelText('Contents of solution.py').textContent).toContain('# start')
-    expect(screen.getByText('Execution mode')).toBeTruthy()
+    await waitFor(() => expect(editors.editors).toHaveLength(1))
+    expect(editors.last.shown).toBe('solution.py')
+    expect(editors.last.shownContent).toBe('# start\n')
   })
 
   it('tells the user when the server refuses the interview', async () => {
@@ -472,14 +487,53 @@ describe('the clock, phase and pause', () => {
   it('answers a flush request at once, so the server does not wait for the deadline', async () => {
     const { socket } = await openPage()
     connect(socket)
+    await waitFor(() => expect(editors.editors).toHaveLength(1))
     serverSends(socket, {
       type: 'workspace.request_flush',
       turnId: 'flush-1',
       needWhiteboardPng: false,
       deadlineMs: 250,
     })
-    expect(socket.messages).toEqual([
-      { type: 'workspace.flush_ack', turnId: 'flush-1', clientRevision: 0 },
-    ])
+    expect(socket.messages).toHaveLength(1)
+    expect(socket.messages[0]).toMatchObject({
+      type: 'workspace.flush_ack',
+      turnId: 'flush-1',
+      clientRevision: 0,
+    })
+  })
+
+  it('answers a flush request with what is in the editor right now, not what was last synced', async () => {
+    const { socket } = await openPage()
+    connect(socket)
+    await waitFor(() => expect(editors.editors).toHaveLength(1))
+    act(() => editors.last.type('def two_sum(nums, target):\n    return []\n', 2))
+    // The debounce has not fired (no timer was advanced), so nothing was synced yet.
+    expect(socket.messages).toHaveLength(0)
+    serverSends(socket, {
+      type: 'workspace.request_flush',
+      turnId: 'flush-2',
+      needWhiteboardPng: false,
+      deadlineMs: 250,
+    })
+    expect(socket.messages).toHaveLength(1)
+    const ack = socket.messages[0]
+    expect(ack).toMatchObject({ type: 'workspace.flush_ack', turnId: 'flush-2', clientRevision: 1 })
+    expect(JSON.stringify(ack)).toContain('return []')
+    expect(ack).toMatchObject({ patch: { activeFilePath: 'solution.py', cursorLine: 2 } })
+  })
+
+  it('sends a chat message together with the editor text as it is at that moment', async () => {
+    const { socket } = await openPage()
+    connect(socket)
+    await waitFor(() => expect(editors.editors).toHaveLength(1))
+    act(() => editors.last.type('x = 1\n'))
+    type('Does this look right?')
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    const chat = socket.messages.find((m) => m.type === 'chat.send')
+    expect(chat).toMatchObject({
+      type: 'chat.send',
+      text: 'Does this look right?',
+      patch: { files: { 'solution.py': { content: 'x = 1\n' } } },
+    })
   })
 })

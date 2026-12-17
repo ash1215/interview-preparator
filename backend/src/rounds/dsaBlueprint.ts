@@ -23,9 +23,9 @@ const HINTS: Record<DsaRoundConfig['hintPolicy'], string> = {
 
 const EXECUTION: Record<DsaRoundConfig['executionMode'], string> = {
   runnable_with_tests:
-    'The candidate can run their code and the sample tests. Results appear in <execution_result>. When a test fails, refer to the actual output you were given.',
+    "The candidate can use Run (their own input), Run Tests (the sample tests) and Submit (the sample and hidden tests). A run appears in <execution_result> only on the turn after it happened. When one is shown, base what you say on it: quote the actual output, the failing test name with its expected and actual values, and the candidate's own line numbers for any error. Hidden tests show pass or fail only. Never reveal, guess or hint at a hidden test's input or expected output; say a hidden case failed and ask what kinds of input they have not considered. If no run has been shown, do not claim the code passes or fails, and ask them to run it.",
   runnable_custom_only:
-    'The candidate can run their code on input they choose. There is no test suite, so ask them to design their own test cases.',
+    'The candidate can run their code on input they choose. There is no test suite, so ask them to design their own test cases. Base what you say on the actual output in <execution_result> and their line numbers, and do not claim the code is correct because one run printed the right thing.',
   dry_run_no_exec:
     'Code cannot be executed in this round. Ask the candidate to trace their solution by hand on a concrete example.',
 }
@@ -91,6 +91,11 @@ export const dsaBlueprint: RoundBlueprint<DsaRoundConfig> = {
   durationMinutes: (config) => config.durationMinutes,
   buildInitialWorkspace: (problem, config) => codeWorkspace(problem, config.language),
   getPhases: phases,
+
+  getMidRoundTwistDirective(config) {
+    if (config.questionStructure !== 'single_with_followups') return null
+    return 'If the candidate has a working solution (passing tests or a convincing walkthrough), introduce ONE follow-up to the problem now, in a sentence or two. If they do not, skip the follow-up and keep helping them finish: a tighter complexity bound, a changed constraint (streaming input, larger scale, duplicates, negative values), or a variation. Use a follow-up from the interviewer guide when one fits their solution. Do not reveal how to solve it.'
+  },
 
   describeConstraints: (config) => [
     ['mode', 'dsa'],

@@ -1,0 +1,29 @@
+{
+  "id": "dsa-coin-change",
+  "slug": "coin-change",
+  "title": "Coin Change",
+  "difficulty": "medium",
+  "topics": ["dp"],
+  "spec": {
+    "kind": "function",
+    "function": "coinChange",
+    "params": [{"name":"coins","type":"int[]"},{"name":"amount","type":"int"}],
+    "returns": "int",
+    "compare": "exact",
+    "samples": [
+    {"args":[[1,2,5],11],"expected":3},
+    {"args":[[2],3],"expected":-1},
+    {"args":[[1],0],"expected":0}
+    ],
+    "hidden": [
+    {"args":[[186,419,83,408],6249],"expected":20},
+    {"args":[[2,5,10,1],27],"expected":4},
+    {"args":[[5,10],3],"expected":-1},
+    {"args":[[1],10000],"expected":10000},
+    {"args":[[7,13,29,31,101,997],9999],"expected":11},
+    {"args":[[3,7],11],"expected":-1},
+    {"args":[[2,4,6],7],"expected":-1},
+    {"args":[[100000],10000],"expected":-1}
+    ]
+  }
+}

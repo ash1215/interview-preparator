@@ -514,3 +514,227 @@ textarea {
 .composer textarea {
   flex: 1;
 }
+
+/* ── DSA workspace: problem, editor, console ──────────────────────────────── */
+
+.resize-handle--horizontal {
+  width: auto;
+  height: 6px;
+}
+
+.problem {
+  height: 100%;
+  overflow: auto;
+  padding: 1rem;
+}
+
+.problem__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0 0 0.75rem;
+}
+
+.badge {
+  padding: 0.1rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.badge--easy {
+  color: #1b7f3b;
+  border-color: #1b7f3b;
+}
+
+.badge--medium {
+  color: #9a6700;
+  border-color: #9a6700;
+}
+
+.badge--hard {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.markdown {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.markdown pre {
+  padding: 0.6rem 0.75rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.markdown code {
+  font-size: 0.9em;
+}
+
+.markdown table {
+  border-collapse: collapse;
+}
+
+.markdown th,
+.markdown td {
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--border);
+}
+
+.ide {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.ide__toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.ide__toolbar select {
+  width: auto;
+}
+
+.ide__spacer {
+  flex: 1;
+}
+
+.ide__editor {
+  height: 100%;
+  min-height: 120px;
+}
+
+.ide__waiting {
+  padding: 1rem;
+}
+
+.notice {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  background: var(--info-bg);
+  border-bottom: 1px solid var(--info-border);
+}
+
+.console {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--surface);
+}
+
+.console__bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.console__bar .tabs {
+  margin-bottom: 0;
+  border-bottom: 0;
+}
+
+.console__status {
+  padding-bottom: 0.4rem;
+  font-size: 0.9rem;
+}
+
+.console__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0.5rem 0.75rem;
+}
+
+.console__body h4 {
+  margin: 0.5rem 0 0.2rem;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.console__input {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.console__text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.console__text--error {
+  color: var(--danger);
+}
+
+.verdict--good {
+  color: #1b7f3b;
+  font-weight: 600;
+}
+
+.verdict--bad {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.tests {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.test {
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.test__head {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+}
+
+.test--pass .test__head > span:first-child {
+  color: #1b7f3b;
+}
+
+.test--fail .test__head > span:first-child {
+  color: var(--danger);
+}
+
+.test__name {
+  font-weight: 600;
+}
+
+.test__detail {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.15rem 0.75rem;
+  margin: 0.3rem 0 0 1.4rem;
+}
+
+.test__detail dt {
+  color: var(--muted);
+}
+
+.test__detail dd,
+.test__detail pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

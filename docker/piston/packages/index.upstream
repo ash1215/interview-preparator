@@ -1,0 +1,4 @@
+node,20.11.1,69e009f54ca8118418c994945d9852f025ea212519ea3bf85188c2133b388243,https://github.com/engineer-man/piston/releases/download/pkgs/node-20.11.1.pkg.tar.gz
+python,3.12.0,abc40b3231fc7e713799da2cd79844545c72b3904a4d2ffcc28c4d133ed21d0b,https://github.com/engineer-man/piston/releases/download/pkgs/python-3.12.0.pkg.tar.gz
+typescript,5.0.3,b530d429397169ece55673cebac85a9eb49b7c204b188848d2f9a376c80adff8,https://github.com/engineer-man/piston/releases/download/pkgs/typescript-5.0.3.pkg.tar.gz
+gcc,10.2.0,a3ffa0672b992ee772217c64080671f5a4ee1250fea19ac2c8d5205a5682bdb3,https://github.com/engineer-man/piston/releases/download/pkgs/gcc-10.2.0.pkg.tar.gz

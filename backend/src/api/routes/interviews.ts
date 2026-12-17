@@ -8,6 +8,7 @@ import {
 } from '@ip/shared'
 import { isKnownProviderId } from '../../ai/providerIds'
 import { toInterviewDto, toTurnDto } from '../../db/mappers'
+import { pickCuratedProblem } from '../../rounds/problemBank'
 import { initialPhaseId } from '../../rounds/registry'
 import { INTERVIEW_ID_PATTERN } from '../../storage/interviewFs'
 import { badRequest, notFound } from '../errors'
@@ -42,10 +43,23 @@ export function interviewRoutes(deps: ApiDeps): Router {
       }
     }
 
+    // A DSA round on the curated bank gets a problem from it, unless the caller named one or
+    // pasted their own. Otherwise the interviewer chooses (or invents) the problem itself.
+    let problemId = body.problemId ?? null
+    if (
+      problemId === null &&
+      body.roundType === 'dsa' &&
+      body.config.problemSource === 'curated_bank' &&
+      body.customPrompt === undefined
+    ) {
+      const picked = pickCuratedProblem(repos.problems.list({ roundType: 'dsa' }), body.config)
+      problemId = picked?.id ?? null
+    }
+
     const row = repos.interviews.create({
       roundType: body.roundType,
       status: 'active',
-      problemId: body.problemId ?? null,
+      problemId,
       customPrompt: body.customPrompt ?? null,
       config: body.config,
       aiProviderId: body.aiProviderId,

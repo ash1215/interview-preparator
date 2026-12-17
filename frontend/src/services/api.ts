@@ -2,8 +2,11 @@
 // the backend port from .env, so no host or port appears here.
 import type {
   ErrorCode,
+  ExecuteRequest,
+  ExecutionResult,
   InterviewDto,
   InterviewStatus,
+  ProblemDto,
   RoundBlueprintDto,
   RoundType,
   RuntimeCapabilities,
@@ -136,6 +139,15 @@ export function createApi(options: ApiOptions = {}) {
       request<InterviewDto>('POST', '/interviews', { ...opts, body }),
     deleteInterview: (id: string) =>
       request<void>('DELETE', `/interviews/${encodeURIComponent(id)}`, opts),
+    /** The interview's problem, without the interviewer's notes; `null` when it has none. */
+    getProblem: (id: string) =>
+      request<ProblemDto | null>('GET', `/interviews/${encodeURIComponent(id)}/problem`, opts),
+    /** Runs the candidate's code in the sandbox. Takes seconds; the server allows one run at a time. */
+    execute: (id: string, body: ExecuteRequest) =>
+      request<ExecutionResult>('POST', `/interviews/${encodeURIComponent(id)}/execute`, {
+        ...opts,
+        body,
+      }),
     getSettings: () => request<Settings>('GET', '/settings', opts),
     patchSettings: (patch: SettingsPatch) =>
       request<Settings>('PATCH', '/settings', { ...opts, body: patch }),

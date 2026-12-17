@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+shift # the entry file name
+./a.out "$@"

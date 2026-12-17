@@ -1,7 +1,8 @@
 // Connects one interview page to the backend: loads the interview over REST, opens the managed
 // socket, and routes every server message into the stores.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { WsServerMessage } from '@ip/shared'
+import type { WorkspacePatch, WsServerMessage } from '@ip/shared'
+import type { EditorSync } from '../editor/editorSync'
 import { ApiError, api as defaultApi, type Api } from '../services/api'
 import {
   ManagedSocket,
@@ -17,7 +18,7 @@ export type LoadState = 'loading' | 'ready' | 'not_found' | 'error'
 
 /** Everything that touches the outside world, so tests can replace it. */
 export interface SessionDeps {
-  api?: Pick<Api, 'getInterview'>
+  api?: Pick<Api, 'getInterview' | 'getProblem' | 'execute'>
   socket?: Pick<ManagedSocketOptions, 'createSocket' | 'timers' | 'random' | 'recovery'>
   now?: () => number
   newId?: () => string
@@ -31,6 +32,13 @@ export interface InterviewSessionControls {
   stop(): void
   retry(): void
   pauseResume(action: 'pause' | 'resume'): void
+  /** Sends the editor's text to the server. Returns `false` when offline (the editor keeps it pending). */
+  syncWorkspace(patch: WorkspacePatch, clientRevision: number): boolean
+  /**
+   * Registers the code editor's sync. With one attached, a chat message carries the editor's text
+   * as it is at that moment, and the server's flush request is answered from it.
+   */
+  attachEditor(sync: EditorSync | null): void
 }
 
 export function useInterviewSession(
@@ -40,6 +48,7 @@ export function useInterviewSession(
   const [load, setLoad] = useState<LoadState>('loading')
   const [loadError, setLoadError] = useState<string | null>(null)
   const socketRef = useRef<ManagedSocket | undefined>(undefined)
+  const editorRef = useRef<EditorSync | null>(null)
   const depsRef = useRef(deps)
   depsRef.current = deps
 
@@ -59,10 +68,12 @@ export function useInterviewSession(
     function sendPending(): void {
       const pending = chat.getState().pending
       if (pending) {
+        const current = editorRef.current?.snapshot()
         socketRef.current?.send({
           type: 'chat.send',
           clientTurnId: pending.clientTurnId,
           text: pending.text,
+          ...(current ? { patch: current.patch } : {}),
         })
       }
     }
@@ -98,14 +109,18 @@ export function useInterviewSession(
         case 'interview.status':
           session.getState().setStatus(message.status, now())
           break
-        case 'workspace.request_flush':
-          // No editor yet: nothing is unsaved, so acknowledge at once and the server moves on.
+        case 'workspace.request_flush': {
+          // Read the editor now, so the turn sees the last keystroke even if the debounce has
+          // not fired. Without an editor there is nothing unsaved and the answer is immediate.
+          const current = editorRef.current?.snapshot()
           socketRef.current?.send({
             type: 'workspace.flush_ack',
             turnId: message.turnId,
-            clientRevision: 0,
+            clientRevision: current?.revision ?? 0,
+            ...(current ? { patch: current.patch } : {}),
           })
           break
+        }
         case 'error': {
           const { pending } = chat.getState()
           if (pending) {
@@ -171,8 +186,14 @@ export function useInterviewSession(
     chat.setPending({ clientTurnId, text: trimmed })
     chat.setRejectedText(null)
     chat.setError(null)
+    const current = editorRef.current?.snapshot()
     const sent =
-      socketRef.current?.send({ type: 'chat.send', clientTurnId, text: trimmed }) ?? false
+      socketRef.current?.send({
+        type: 'chat.send',
+        clientTurnId,
+        text: trimmed,
+        ...(current ? { patch: current.patch } : {}),
+      }) ?? false
     if (!sent) chat.setPending(null)
     return sent
   }, [])
@@ -190,5 +211,24 @@ export function useInterviewSession(
     socketRef.current?.send({ type: 'session.pause_resume', action })
   }, [])
 
-  return { load, loadError, sendMessage, stop, retry, pauseResume }
+  const syncWorkspace = useCallback(
+    (patch: WorkspacePatch, clientRevision: number): boolean =>
+      socketRef.current?.send({ type: 'workspace.sync', clientRevision, patch }) ?? false,
+    [],
+  )
+
+  const attachEditor = useCallback((sync: EditorSync | null) => {
+    editorRef.current = sync
+  }, [])
+
+  return {
+    load,
+    loadError,
+    sendMessage,
+    stop,
+    retry,
+    pauseResume,
+    syncWorkspace,
+    attachEditor,
+  }
 }

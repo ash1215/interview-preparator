@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# All .java files, in one javac call, so classes can refer to each other.
+javac -d . *.java

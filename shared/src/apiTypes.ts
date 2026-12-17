@@ -25,6 +25,8 @@ export const ERROR_CODES = [
   'TURN_IN_PROGRESS',
   'PROVIDER_UNAVAILABLE',
   'PROVIDER_FAILED',
+  'EXECUTION_DISABLED',
+  'UNSUPPORTED_LANGUAGE',
   'SANDBOX_UNAVAILABLE',
   'SANDBOX_TIMEOUT',
   'STT_UNAVAILABLE',
@@ -183,6 +185,22 @@ export interface ProblemDto {
   promptMarkdown: string
   /** Keyed by language id; each entry is one file of the starter project. */
   starterFiles: Record<string, { path: string; language: string; content: string }[]>
+  /**
+   * What "Run tests" can do for this problem; `null` for problems without a signature, which
+   * can only be run with the candidate's own input. Never lists expected or hidden values.
+   */
+  tests: ProblemTestsInfo | null
+}
+
+export interface ProblemTestsInfo {
+  params: { name: string; type: string }[]
+  returns: string
+  /** The first sample's arguments as a JSON array: the default for a custom run. */
+  sampleInput: string
+  sampleCount: number
+  hasHiddenTests: boolean
+  /** Languages the test harness covers. */
+  languages: string[]
 }
 
 // ── Capabilities & blueprints (PRD §8.2) ─────────────────────────────────────

@@ -12,6 +12,7 @@ import { openDatabase, type DatabaseHandle } from '../../src/db/client'
 import { createRepositories, type Repositories } from '../../src/db/repositories'
 import { createLogger } from '../../src/logger'
 import { createInterviewFs, type InterviewFs } from '../../src/storage/interviewFs'
+import type { CodeRunnerRegistry } from '../../src/execution/registry'
 import type { Scheduler } from '../../src/util/scheduler'
 
 /** Every test backend answers with these mocks. A test never reaches a real `claude`/`cursor-agent`. */
@@ -65,6 +66,8 @@ export interface TestBackendOptions {
   reply?: MockProviderOptions['reply']
   now?: () => number
   scheduler?: Scheduler
+  /** Code runners. Defaults to the real Piston runner, which tests must not reach: pass a fake. */
+  runners?: CodeRunnerRegistry
 }
 
 export async function startTestBackend(options: TestBackendOptions = {}): Promise<TestBackend> {
@@ -103,6 +106,7 @@ export async function startTestBackend(options: TestBackendOptions = {}): Promis
     providers: new AiProviderRegistry().register(claude).register(cursor),
     now: options.now,
     scheduler: options.scheduler,
+    runners: options.runners,
   })
   await new Promise<void>((resolve) => backend.server.listen(backendPort, '127.0.0.1', resolve))
 

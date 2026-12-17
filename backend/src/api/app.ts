@@ -3,6 +3,7 @@ import { Router } from 'express'
 import type { ApiDeps } from './context'
 import { errorHandler, notFoundHandler } from './middleware/errorHandler'
 import { requestLogger } from './middleware/requestLogger'
+import { executionRoutes } from './routes/execution'
 import { healthRoutes } from './routes/health'
 import { interviewRoutes } from './routes/interviews'
 import { roundRoutes } from './routes/rounds'
@@ -24,6 +25,7 @@ export function createApp(deps: ApiDeps): express.Express {
   api.use(healthRoutes(deps))
   api.use(roundRoutes(deps))
   api.use(interviewRoutes(deps))
+  api.use(executionRoutes(deps))
   api.use(settingsRoutes(deps))
   app.use('/api/v1', api)
 
