@@ -1,0 +1,115 @@
+{"type":"system","subtype":"init","apiKeySource":"login","cwd":"/workspace","session_id":"00000000-0000-4000-8000-000000000005","model":"Composer 2.5 Fast","permissionMode":"default"}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Write a 60-word paragraph about caching, using the words café and naïve."}]},"session_id":"00000000-0000-4000-8000-000000000005"}
+{"type":"thinking","subtype":"delta","text":"The","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484224510}
+{"type":"thinking","subtype":"delta","text":" user","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484224580}
+{"type":"thinking","subtype":"delta","text":" is","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484224648}
+{"type":"thinking","subtype":"delta","text":" asking","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484224693}
+{"type":"thinking","subtype":"delta","text":" me","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484224812}
+{"type":"thinking","subtype":"delta","text":" to","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484224855}
+{"type":"thinking","subtype":"delta","text":" write","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484224903}
+{"type":"thinking","subtype":"delta","text":" a","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484225012}
+{"type":"thinking","subtype":"delta","text":" 60-word","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484225047}
+{"type":"thinking","subtype":"delta","text":" paragrap","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484225179}
+{"type":"thinking","subtype":"delta","text":"h about","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484225341}
+{"type":"thinking","subtype":"delta","text":" caching","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484225448}
+{"type":"thinking","subtype":"delta","text":" that","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484225571}
+{"type":"thinking","subtype":"delta","text":" includes","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484225670}
+{"type":"thinking","subtype":"delta","text":" the","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484225824}
+{"type":"thinking","subtype":"delta","text":" words","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484225892}
+{"type":"thinking","subtype":"delta","text":" \"café\"","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484225976}
+{"type":"thinking","subtype":"delta","text":" and","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484226092}
+{"type":"thinking","subtype":"delta","text":" \"naïve\".\n\nThe draft compares","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484226137}
+{"type":"thinking","subtype":"delta","text":" caching to a neighborhood","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484226201}
+{"type":"thinking","subtype":"delta","text":" café keeping pastries","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484226245}
+{"type":"thinking","subtype":"delta","text":" ready. It contrasts","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484226299}
+{"type":"thinking","subtype":"delta","text":" this with a naïve system","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484226336}
+{"type":"thinking","subtype":"delta","text":" that recomputes identical","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484226389}
+{"type":"thinking","subtype":"delta","text":" results endlessly.","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484226436}
+{"type":"thinking","subtype":"delta","text":"\n\nThe draft now adds","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484226718}
+{"type":"thinking","subtype":"delta","text":" that smart caches invalidate","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484226773}
+{"type":"thinking","subtype":"delta","text":" stale entries and respect","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484226802}
+{"type":"thinking","subtype":"delta","text":" TTL boundaries. It ","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484226857}
+{"type":"thinking","subtype":"delta","text":"balances freshness against","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484226906}
+{"type":"thinking","subtype":"delta","text":" speed for instant, ","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484226937}
+{"type":"thinking","subtype":"delta","text":"predictable responses.","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484226990}
+{"type":"thinking","subtype":"delta","text":"\n\nThe draft was 62 words.","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484227524}
+{"type":"thinking","subtype":"delta","text":" I trimmed it to exactly","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484227606}
+{"type":"thinking","subtype":"delta","text":" 60 by removing \"today\"","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484227649}
+{"type":"thinking","subtype":"delta","text":" and \"delighted users\"","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484227721}
+{"type":"thinking","subtype":"delta","text":" from the final line.","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484227778}
+{"type":"thinking","subtype":"completed","session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228650}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Caching"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228669}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" stores"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228671}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" frequently"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228671}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" requested"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228671}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" data"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228672}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" closer"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228672}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" to"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228672}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" consumers"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228672}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":","}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228672}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" much"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228672}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" like"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228672}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" a"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228673}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" neighborhood"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228673}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" café"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228673}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" keeps"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228673}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" pastries"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228673}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" ready"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228673}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" instead"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228673}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" of"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228673}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" baking"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228673}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" each"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228673}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" order"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228674}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" from"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228674}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" scratch"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228674}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"."}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228674}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" A"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228674}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" na"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228674}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"ï"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228674}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"ve"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228675}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" system"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228675}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" might"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228675}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" re"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228675}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"compute"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228675}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" or"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228675}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" ref"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228675}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"etch"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228675}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" identical"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228676}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" results"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228676}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" endlessly"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228676}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":","}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228676}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" wasting"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228676}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" time"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228676}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" and"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228676}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" bandwidth"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228676}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"."}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228676}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" Smart"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228676}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" caches"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228676}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" invalidate"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228677}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" stale"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228677}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" entries"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228677}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":","}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228677}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" respect"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228677}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" TTL"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228677}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" boundaries"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228677}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":","}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228677}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" and"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228677}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" balance"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228677}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" freshness"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228677}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" against"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228677}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" speed"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228677}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":","}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228677}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" turning"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228677}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" repeated"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228678}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" reads"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228678}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" into"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228678}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" instant"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228678}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":","}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228678}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" predictable"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228678}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" responses"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228678}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" for"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228678}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" users"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228678}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" everywhere"}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228678}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"."}]},"session_id":"00000000-0000-4000-8000-000000000005","timestamp_ms":1797484228678}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Caching stores frequently requested data closer to consumers, much like a neighborhood café keeps pastries ready instead of baking each order from scratch. A naïve system might recompute or refetch identical results endlessly, wasting time and bandwidth. Smart caches invalidate stale entries, respect TTL boundaries, and balance freshness against speed, turning repeated reads into instant, predictable responses for users everywhere."}]},"session_id":"00000000-0000-4000-8000-000000000005"}
+{"type":"result","subtype":"success","duration_ms":6686,"duration_api_ms":6686,"is_error":false,"result":"Caching stores frequently requested data closer to consumers, much like a neighborhood café keeps pastries ready instead of baking each order from scratch. A naïve system might recompute or refetch identical results endlessly, wasting time and bandwidth. Smart caches invalidate stale entries, respect TTL boundaries, and balance freshness against speed, turning repeated reads into instant, predictable responses for users everywhere.","session_id":"00000000-0000-4000-8000-000000000005","request_id":"00000000-0000-4000-8000-000000000006","usage":{"inputTokens":874,"outputTokens":866,"cacheReadTokens":13184,"cacheWriteTokens":0,"reasoningTokens":790}}

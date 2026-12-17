@@ -576,10 +576,12 @@ Both `claude` and `cursor-agent` emit NDJSON over `stdout`. Naive `chunk.toStrin
        - Else: yields `{ type: 'turn_complete', fullText: msg.result || accumulatedText, usage: ... }` and resolves the generator!
 4. **Barge-In Cancellation:**
    - When `params.signal` aborts mid-turn, `WarmClaudeWorker` kills the child process (`SIGTERM`), removes itself from `this.workers`, and yields—the next turn seamlessly spawns a fresh warm worker with `--resume <providerSessionId>`! This avoids half-drained NDJSON frames from the cancelled turn leaking into the next turn's pipe.
-5. **Structured Scorecard Evaluation:**
-   - Runs a one-shot headless call:
-     `claude -p "<EvaluationPrompt>" --resume <providerSessionId> --permission-mode plan --tools "" --output-format json --json-schema '<ScorecardJsonSchema>'`
-   - Parses `structured_output` directly and validates with `InterviewScorecardSchema.parse()`.
+5. **Structured Scorecard Evaluation** (implemented in P3.10):
+   - Runs a one-shot headless call. The prompt goes over stdin:
+     `claude -p --output-format json (--resume | --session-id) <providerSessionId> --permission-mode plan --disallowed-tools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Task" --disable-slash-commands --json-schema '<ScorecardJsonSchema>'`
+   - `--resume` is used only when a transcript exists. A fresh UUID with `--resume` fails with "No conversation found" (checked live).
+   - Deviation from the first draft: `--tools ""` (and `--tools Read`) made the call hang until the timeout (checked live). Writes and network are denied by name instead, and plan mode still applies.
+   - Parses `structured_output` and validates it through the caller's `parse` (for example `InterviewScorecardSchema.parse()`). A failure raises `AI_OUTPUT_INVALID`.
 
 ### 6.3 `CursorCliProvider` Detailed Design
 
@@ -595,10 +597,10 @@ Both `claude` and `cursor-agent` emit NDJSON over `stdout`. Naive `chunk.toStrin
      ```
 2. **Per-Turn Execution (`streamTurn`):**
    - If `params.attachments` includes a whiteboard PNG, writes it atomically (`writeFileSync(tmp) -> renameSync`) to `<sessionWorkspaceDir>/.context/whiteboard-latest.png` and appends a pointer inside `<whiteboard_visual>` in `assembledUserPrompt`.
-   - Spawns `<cursorAgentBin>` directly via `child_process.spawn` (no shell interpolation of candidate prompt!):
+   - Spawns `<cursorAgentBin>` directly via `child_process.spawn` (no shell interpolation of candidate prompt!). Deviation (P3.7): the prompt is written to stdin, not passed in argv. `cursor-agent -p` reads stdin when there is no positional prompt, and a large workspace can exceed the macOS argument limit:
      ```ts
      const args = [
-       '-p', params.assembledUserPrompt,
+       '-p',
        '--resume', params.providerSessionId,
        '--workspace', params.sessionWorkspaceDir,
        '--trust',
@@ -623,9 +625,27 @@ Both `claude` and `cursor-agent` emit NDJSON over `stdout`. Naive `chunk.toStrin
    }
    ```
 4. **Barge-In Cancellation:**
-   - `params.signal.addEventListener('abort', () => killProcessGroup(child))` (`SIGTERM` followed by `SIGKILL` fallback after `1500ms`).
+   - `params.signal.addEventListener('abort', () => killProcessGroup(child))` (`SIGTERM` followed by `SIGKILL` fallback after `1500ms`). Implemented as `terminateProcessGroup` in `processGroup.ts` (P3.9). Each child starts detached, so its group id equals its pid and the group signal reaches helper processes.
+   - The turn's process group is killed on abort. A `worker-server` daemon that a completed turn left in the workspace is stopped on dispose, not on abort. See §6.4.
 
-### 6.4 Future API-Key Providers (`BaseSdkAiProvider` & `ConversationHydrator`)
+### 6.4 Verified CLI Behaviour (Phase 3 captures)
+
+Measured on this machine with claude 2.1.119 and cursor-agent 2026.12.15. Fixtures are in `backend/src/ai/__fixtures__/` (scrubbed).
+
+- **Warm Claude worker works.** One process served two turns, and the second recalled the first ("PELICAN-42"). Closing stdin exits it with code 0.
+- **Claude's `--resume` restores memory** after the process has exited. A fresh session ID with `--resume` fails with "No conversation found" and exit 1.
+- **Claude emits thinking before text.** `thinking_delta` events come first, so only `text_delta` is reply text. The first-token delay can be about 9–11 s while the model thinks.
+- **Claude abort.** Killing the group after the first text deltas leaves no `claude` process. A server hard-killed with SIGKILL during a session also leaves none, because the stdin pipe closes and the worker exits.
+- **Claude tool attempts.** With `--tools Read`, a prompt that invites tools can start a tool call (`input_json_delta`). Turn prompts should say "do not use tools". Plan mode denies writes either way.
+- **Cursor dedupe.** Live deltas have `timestamp_ms` and no `model_call_id`. A pre-tool flush has both fields and repeats text already streamed. The end-of-turn message has no timestamp. Only live deltas count (P3.8).
+- **Cursor stdin.** `cursor-agent -p` with `--resume` reads its prompt from stdin.
+- **Cursor memory.** `--resume <chatId>` keeps context across processes ("HERON-77" recalled after a restart).
+- **Cursor `worker-server` daemon (decided: cleanup on dispose).** A completed `cursor-agent -p` turn in a workspace starts a `cursor-agent ... worker-server` process. It is re-parented to `launchd` and sits in its own process group, so a group kill of the turn does not reach it. It persisted across completed turns and idle periods (over 90 s), and later turns in the same directory reuse it. A turn aborted before it completed started no daemon in a fresh workspace.
+  - Policy: `disposeSession(interviewId, workspaceDir)` (interview deleted or ended) stops the daemon whose cwd matches the session root exactly. `closeAll()` (server shutdown, wired in P4.5) does the same for every session root. Discovery uses `ps` for the process list and `lsof -d cwd` for each PID's cwd. Paths are compared after `realpath`. Other workspaces and the developer's own daemons are never touched.
+  - Stop sequence: `SIGTERM`, poll, `SIGKILL` after the 1.5 s grace.
+  - Verified live: a daemon was found at its workspace path and reused across two turns. After dispose, none was left for that workspace.
+
+### 6.5 Future API-Key Providers (`BaseSdkAiProvider` & `ConversationHydrator`)
 
 When API keys are added (`AnthropicApiProvider`, `OpenAiApiProvider`, `GeminiApiProvider`, `OllamaLocalProvider`):
 - Unlike CLI providers (which maintain transcript state on disk under `providerSessionId`), stateless HTTP Chat Completion / Messages APIs require sending `messages[]` on each request.

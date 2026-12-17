@@ -11,10 +11,15 @@ export interface CommandResult {
 
 export const MAX_COMMAND_OUTPUT_BYTES = 256 * 1024
 
+/**
+ * `input` is written to stdin and then closed. Use it for prompts, which can be larger than the
+ * OS argument limit. Without it, stdin is closed at once so CLIs that wait for input can finish.
+ */
 export function runCommand(
   bin: string,
   args: readonly string[],
   timeoutMs: number,
+  input?: string,
 ): Promise<CommandResult> {
   return new Promise((resolve) => {
     const child = execFile(
@@ -32,6 +37,6 @@ export function runCommand(
       },
     )
     // Some CLIs wait on stdin; closing it lets them finish instead of hanging.
-    child.stdin?.end()
+    child.stdin?.end(input ?? '')
   })
 }

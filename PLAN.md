@@ -96,18 +96,39 @@ Legend: `[x]` done · `[ ]` todo · **Deps** = must be finished first · **Gate*
 ## Phase 3 — AI provider subsystem
 **Deps:** Phase 2. **Goal:** stream tokens from Claude CLI and Cursor Agent CLI behind one interface, plus a deterministic mock.
 
-- [ ] `P3.1` `ai/types.ts`: `InterviewerAiProvider`, `AiStreamEvent`, `StreamTurnParams`, `TurnAttachment` (`DESIGN §6`)
-- [ ] `P3.2` `ai/ndjsonStream.ts`: `NdjsonLineReader` using `StringDecoder`, 16 MiB line cap, tolerant of non-JSON lines
-- [ ] `P3.3` Capture **real fixtures** from the installed CLIs into `backend/src/ai/__fixtures__/` (claude partial stream, cursor partial stream with duplicate flushes, mid-stream crash, split UTF-8 boundary)
-- [ ] `P3.4` `ai/registry.ts` (`AiProviderRegistry`) + `MockAiProvider` (scripted deltas, controllable latency, abort support)
-- [ ] `P3.5` `claudeCliProvider.ts`: warm `stream-json` worker per interview, `--session-id` vs `--resume` (transcript existence check), read-only flags, image content blocks, per-turn result handling
+- [x] `P3.1` `ai/types.ts`: `InterviewerAiProvider`, `AiStreamEvent`, `StreamTurnParams`, `TurnAttachment` (`DESIGN §6`)
+  - Note: `streamTurn` yields `text_delta`, `thinking_delta`, `turn_complete` or `error`. An abort ends the stream with no terminal event. `StreamTurnParams` carries `systemPrompt` so a server restart can respawn Claude without in-memory state. `workspaceDir` is the interview session root (holding `.cursor/` and `.context/`), not the candidate `workspace/`.
+- [x] `P3.2` `ai/ndjsonStream.ts`: `NdjsonLineReader` using `StringDecoder`, 16 MiB line cap, tolerant of non-JSON lines
+  - Note: the cap counts UTF-8 bytes. Once a line is too long, the reader stops and reports `error`.
+- [x] `P3.3` Capture **real fixtures** from the installed CLIs into `backend/src/ai/__fixtures__/` (claude partial stream, cursor partial stream with duplicate flushes, mid-stream crash, split UTF-8 boundary)
+  - Note: captured 2026-12-17 with claude 2.1.119 and cursor-agent 2026.12.15, then scrubbed (session IDs replaced, home path replaced). Files: `claude-text-turn`, `claude-partial-abort` (killed after 5 deltas), `claude-no-conversation.stderr.txt`, `cursor-text-turn`, `cursor-tool-turn`, `cursor-flush-turn` (contains the pre-tool flush), `cursor-partial-abort`. The split-UTF-8 case is produced by the test, which feeds the real text-turn fixture one byte at a time.
+  - Finding: Claude emits `thinking_delta` before the text, so only `text_delta` is reply text. Cursor's pre-tool flush carries `model_call_id` and `timestamp_ms`. Its end-of-turn message has no timestamp.
+  - Finding: a turn that did not complete had no `result` line. The reader treats the close event as the end, not the stdout `end`.
+- [x] `P3.4` `ai/registry.ts` (`AiProviderRegistry`) + `MockAiProvider` (scripted deltas, controllable latency, abort support)
+  - Note: latency is a `gate` promise the test resolves, not a timer, so mock turns are deterministic.
+- [x] `P3.5` `claudeCliProvider.ts`: warm `stream-json` worker per interview, `--session-id` vs `--resume` (transcript existence check), read-only flags, image content blocks, per-turn result handling
+  - Note: `--tools Read` and `--permission-mode plan` for turns. The UUID is validated before it reaches argv or a path. Model names are validated so a value cannot be read as a flag.
 - [ ] `P3.6` Claude worker lifecycle: idle reaper (15 min, close stdin), respawn with `--resume`, abort = kill + respawn next turn, no zombie children on server shutdown
-- [ ] `P3.7` `cursorCliProvider.ts`: `create-chat` UUID extraction, `.cursor/rules/interviewer.mdc` writer, per-turn `spawn` (argv array, no shell), `--mode ask --output-format stream-json --stream-partial-output`
-- [ ] `P3.8` Cursor delta deduplicator (`timestamp_ms` present **and** `model_call_id` absent) with tests against the fixtures
-- [ ] `P3.9` Process-group kill (`SIGTERM` → `SIGKILL` after 1.5 s) shared by both providers
-- [ ] `P3.10` `generateStructuredJson()` on both providers (Claude `--json-schema`; Cursor prompt + validated parse with one retry)
-- [ ] `P3.11` Unit tests via fixtures through a `PassThrough` fake child process: exact delta sequences, crash mid-turn → recoverable error, abort leaves no children
-- [ ] `P3.12` Opt-in live smoke tests (`IP_LIVE_AI_TESTS=1`) that send "say OK" to each installed CLI and assert streaming works
+  - Done: idle reaper, respawn with `--resume`, abort kill, and `closeAll()`. Verified: a server hard-killed with SIGKILL during a live session leaves no warm `claude` process, because the stdin pipe closes and the worker exits.
+  - Open: the graceful shutdown path does not call `closeAll()` yet. Wire it into `backend.close()` when the coordinator exists (P4.5). Tick this item then.
+- [x] `P3.7` `cursorCliProvider.ts`: `create-chat` UUID extraction, `.cursor/rules/interviewer.mdc` writer, per-turn `spawn` (argv array, no shell), `--mode ask --output-format stream-json --stream-partial-output`
+  - Deviation: the prompt goes over stdin (`cursor-agent -p` reads it when no positional prompt is given), not in argv. A candidate's workspace can exceed the macOS argv limit, and a prompt with code in it would not fit.
+- [x] `P3.8` Cursor delta deduplicator (`timestamp_ms` present **and** `model_call_id` absent) with tests against the fixtures
+  - Note: confirmed on `cursor-flush-turn`: the pre-tool flush has both fields and repeats text already streamed. The rule skips it, and the test checks the reply streams once.
+- [x] `P3.9` Process-group kill (`SIGTERM` → `SIGKILL` after 1.5 s) shared by both providers
+  - Note: children start with `detached: true`, so each has its own group, and `killpg` reaches helpers. Tested with real `sh` processes: a background helper dies with its leader, and a SIGTERM-ignoring leader gets SIGKILL.
+- [x] `P3.10` `generateStructuredJson()` on both providers (Claude `--json-schema`; Cursor prompt + validated parse with one retry)
+  - Deviation: Claude uses `--disallowed-tools` (Bash, Edit, Write, NotebookEdit, WebFetch, WebSearch, Task) instead of `--tools ""`. With `--tools ""` or `--tools Read` the structured call never returns (checked live, timed out at 75 s). `--session-id` is used when no transcript exists, since `--resume` fails on a fresh UUID with "No conversation found". Both paths were checked live (see gate notes).
+- [x] `P3.11` Unit tests via fixtures through a `PassThrough` fake child process: exact delta sequences, crash mid-turn → recoverable error, abort leaves no children
+  - Note: `FakeChild` replays fixture lines when the provider writes to stdin, so no timers are involved. Every test provider gets `fakeKillGroup`, which throws for unknown pids. The default would signal a real group with a fake pid.
+- [x] `P3.12` Opt-in live smoke tests (`IP_LIVE_AI_TESTS=1`) that send "say OK" to each installed CLI and assert streaming works
+  - Note: run once on this machine, both pass (about 24 s total).
+
+**Phase 3 gate status: PASSED** (2026-12-16). Checked on the final code:
+- Streaming from both real CLIs (scratch script `/tmp/ip-p3/gate.mts stream`, not in repo): Claude 4 text deltas, Cursor 22 text deltas. Each ends with `turn_complete` whose `fullText` matches the reply.
+- Abort (`gate.mts abort`): no `claude -p stream-json` process after abort, and no `cursor-agent` process after abort plus dispose.
+- Offline tests: 208 passed, 2 skipped (live). Live smoke (`IP_LIVE_AI_TESTS=1`): 2 passed.
+- Cursor daemon policy (decided by the user: `cleanup_on_dispose`): `disposeSession(interviewId, workspaceDir)` stops only the `cursor-agent worker-server` daemon whose cwd is exactly that session root. `closeAll()` does the same for every root. Checked directly: a turn aborted in a fresh workspace started no daemon, and a completed turn did. After dispose, no daemon was left for that workspace. Other workspaces and the developer's own daemons are not touched.
 
 **Gate:** a scratch script streams one turn from each real CLI, printing deltas as they arrive; fixture tests pass offline; aborting mid-turn leaves no `claude`/`cursor-agent` processes (`pgrep` check).
 

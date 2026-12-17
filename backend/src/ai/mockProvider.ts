@@ -1,0 +1,98 @@
+// Deterministic provider for tests and offline development (PLAN P3.4). Output is scripted, and
+// `gate` lets a test pause a turn at an exact point instead of relying on timing.
+import type {
+  AiProviderId,
+  AiStreamEvent,
+  CreateSessionParams,
+  InterviewerAiProvider,
+  StreamTurnParams,
+  StructuredEvalParams,
+} from './types'
+
+export interface MockTurnScript {
+  thinking?: string[]
+  /** Text chunks, emitted in order as `text_delta` events. */
+  chunks: string[]
+  /** Emit an error after this many text chunks, instead of completing the turn. */
+  failAfterChunks?: number
+  failMessage?: string
+  /** Completes the turn with this text instead of the joined chunks. */
+  fullText?: string
+  /** Awaited before each text chunk, so a test can pause the turn deterministically. */
+  gate?: () => Promise<void>
+}
+
+export interface MockProviderOptions {
+  id?: AiProviderId
+  /** Chooses the script for each turn. `index` counts turns from 0 for this provider. */
+  reply: (params: StreamTurnParams, index: number) => MockTurnScript
+  /** Parses `structuredReply` through the caller's schema. */
+  structuredReply?: unknown
+}
+
+export class MockAiProvider implements InterviewerAiProvider {
+  readonly id: AiProviderId
+  /** Every turn request, in order. Tests assert on this. */
+  readonly turns: StreamTurnParams[] = []
+  readonly sessions: CreateSessionParams[] = []
+  readonly disposed: string[] = []
+  private sessionCounter = 0
+
+  constructor(private readonly options: MockProviderOptions) {
+    this.id = options.id ?? 'mock'
+  }
+
+  async createProviderSession(params: CreateSessionParams): Promise<string> {
+    this.sessions.push(params)
+    this.sessionCounter += 1
+    return `mock-session-${this.sessionCounter}`
+  }
+
+  async *streamTurn(params: StreamTurnParams): AsyncIterable<AiStreamEvent> {
+    const index = this.turns.length
+    this.turns.push(params)
+    const script = this.options.reply(params, index)
+    if (params.signal?.aborted) return
+
+    for (const thought of script.thinking ?? []) {
+      yield { type: 'thinking_delta', delta: thought }
+    }
+    let emitted = 0
+    for (const chunk of script.chunks) {
+      if (script.failAfterChunks !== undefined && emitted >= script.failAfterChunks) {
+        yield {
+          type: 'error',
+          code: 'AI_PROVIDER_CRASHED',
+          message: script.failMessage ?? 'mock provider failed',
+          recoverable: true,
+        }
+        return
+      }
+      if (script.gate) await script.gate()
+      if (params.signal?.aborted) return
+      emitted += 1
+      yield { type: 'text_delta', delta: chunk }
+    }
+    if (script.failAfterChunks !== undefined && emitted >= script.failAfterChunks) {
+      yield {
+        type: 'error',
+        code: 'AI_PROVIDER_CRASHED',
+        message: script.failMessage ?? 'mock provider failed',
+        recoverable: true,
+      }
+      return
+    }
+    yield {
+      type: 'turn_complete',
+      fullText: script.fullText ?? script.chunks.join(''),
+    }
+  }
+
+  async generateStructuredJson<T>(params: StructuredEvalParams<T>): Promise<T> {
+    return params.parse(this.options.structuredReply)
+  }
+
+  async disposeSession(interviewId: string, _workspaceDir: string): Promise<void> {
+    this.disposed.push(interviewId)
+  }
+}
