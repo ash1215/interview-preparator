@@ -356,12 +356,21 @@ describe('round form', () => {
     expect(window.location.pathname).toBe('/')
   })
 
-  it('offers voice only as text for now', async () => {
+  it('starts text-only by default', async () => {
     renderHome()
     await screen.findByRole('form', { name: 'Start an interview' })
     const voice = screen.getByLabelText('Voice') as HTMLSelectElement
     expect(voice.value).toBe('off')
-    expect(Array.from(voice.options).filter((o) => o.disabled)).toHaveLength(2)
+    expect(Array.from(voice.options).filter((o) => o.disabled)).toHaveLength(0)
+  })
+
+  it('sends the chosen voice mode with the new interview', async () => {
+    renderHome()
+    await screen.findByRole('form', { name: 'Start an interview' })
+    fireEvent.change(screen.getByLabelText('Voice'), { target: { value: 'vad' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Start interview' }))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(posts()[0]?.body).toMatchObject({ voice: { enabled: true, mode: 'vad' } })
   })
 })
 

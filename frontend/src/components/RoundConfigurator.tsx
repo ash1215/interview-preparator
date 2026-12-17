@@ -13,6 +13,9 @@ import {
   type FieldSpec,
 } from './schemaForm'
 
+/** The voice choice on the setup form. Text only creates the interview with voice off. */
+type VoiceChoice = 'off' | 'ptt' | 'vad'
+
 export interface ProviderOption {
   id: string
   label: string
@@ -151,6 +154,7 @@ export function RoundConfigurator(props: {
   const [providerChoice, setProviderChoice] = useState<string | null>(null)
   const [model, setModel] = useState('')
   const [problemText, setProblemText] = useState('')
+  const [voiceMode, setVoiceMode] = useState<VoiceChoice>('off')
   const create = useCreateInterview()
 
   if (!blueprint) return <p>No round types are available.</p>
@@ -180,7 +184,7 @@ export function RoundConfigurator(props: {
         aiProviderId: providerId,
         aiModel: model.trim() === '' ? undefined : model.trim(),
         customPrompt: problemText.trim() === '' ? undefined : problemText.trim(),
-        voice: { enabled: false },
+        voice: voiceMode === 'off' ? { enabled: false } : { enabled: true, mode: voiceMode },
       },
       { onSuccess: (interview) => onCreated(interview.id) },
     )
@@ -275,14 +279,14 @@ export function RoundConfigurator(props: {
 
         <div className="field">
           <label htmlFor="voice">Voice</label>
-          <select id="voice" value="off" onChange={() => undefined}>
+          <select
+            id="voice"
+            value={voiceMode}
+            onChange={(e) => setVoiceMode(e.target.value as VoiceChoice)}
+          >
             <option value="off">Text only</option>
-            <option value="ptt" disabled>
-              Push to talk (coming later)
-            </option>
-            <option value="vad" disabled>
-              Hands-free (coming later)
-            </option>
+            <option value="ptt">Push to talk</option>
+            <option value="vad">Hands-free</option>
           </select>
         </div>
       </div>
