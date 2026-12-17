@@ -12,11 +12,14 @@
     "problems:check": "tsx src/tools/checkProblems.ts"
   },
   "dependencies": {
+    "@huggingface/transformers": "^3.8.1",
     "@ip/shared": "*",
     "better-sqlite3": "^13.2.0",
     "dotenv": "^16.4.0",
     "drizzle-orm": "^0.45.0",
     "express": "^5.1.0",
+    "kokoro-js": "^1.2.1",
+    "onnxruntime-node": "1.21.0",
     "pino": "^9.5.0",
     "ws": "^8.18.0",
     "zod": "^4.6.7"

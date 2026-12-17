@@ -19,13 +19,19 @@ export class WsClient {
   private waiters: (() => void)[] = []
   /** Everything received, in order, for assertions on the whole conversation. */
   readonly received: WsServerMessage[] = []
+  /** Binary frames (TTS audio), in arrival order. */
+  readonly binaries: Uint8Array[] = []
 
   constructor(t: TestBackend, interviewId: string, query = '') {
     this.socket = new WebSocket(`ws://127.0.0.1:${t.port}/ws?interviewId=${interviewId}${query}`, {
       headers: { Origin: t.frontendOrigin },
     })
     open.add(this.socket)
-    this.socket.on('message', (data) => {
+    this.socket.on('message', (data, isBinary) => {
+      if (isBinary) {
+        this.binaries.push(new Uint8Array(data as Buffer))
+        return
+      }
       const message = JSON.parse(data.toString()) as WsServerMessage
       this.received.push(message)
       this.queue.push(message)

@@ -1,9 +1,16 @@
 // `GET /api/v1/health/capabilities` (PRD §8.2, DESIGN §11). Reports what this machine can run.
 // Probes are cached briefly so the Settings page can poll without spawning CLIs every time.
-import type { RuntimeCapabilities, ProviderCapability, ServiceCapability } from '@ip/shared'
+import type {
+  LocalModelCapability,
+  RuntimeCapabilities,
+  ProviderCapability,
+  ServiceCapability,
+} from '@ip/shared'
 import type { Config } from '../config/default'
 import { resolveExecutable } from './ai/resolveExecutable'
 import { runCommand, type CommandResult } from './ai/cliRunner'
+import { kokoroMissingFiles, kokoroModelRoot } from './voice/kokoroTts'
+import { SileroVadProvider } from './voice/sileroVad'
 
 export const CAPABILITY_TTL_MS = 30_000
 const VERSION_TIMEOUT_MS = 5_000
@@ -17,7 +24,8 @@ export type CapabilityConfig = Pick<
   | 'frontendOrigin'
   | 'pistonUrl'
   | 'sttUrl'
-  | 'ttsUrl'
+  | 'ttsModelDir'
+  | 'vadModelPath'
   | 'claudeBin'
   | 'cursorAgentBin'
 >
@@ -92,6 +100,29 @@ function firstLine(text: string): string | null {
     .map((l) => l.trim())
     .find((l) => l.length > 0)
   return line ?? null
+}
+
+function ttsCapability(modelDir: string): LocalModelCapability {
+  const missing = kokoroMissingFiles(modelDir)
+  return {
+    engine: 'kokoro-js (in-process)',
+    ready: missing.length === 0,
+    path: kokoroModelRoot(modelDir),
+    hint:
+      missing.length === 0
+        ? null
+        : `Missing ${missing.length} model file(s). Run scripts/setup-voice.sh, or set IP_TTS_MODEL_DIR.`,
+  }
+}
+
+function vadCapability(modelPath: string): LocalModelCapability {
+  const ready = SileroVadProvider.isInstalled(modelPath)
+  return {
+    engine: 'silero-vad (onnx)',
+    ready,
+    path: modelPath,
+    hint: ready ? null : 'Model not found. Run scripts/setup-voice.sh, or set IP_VAD_MODEL_PATH.',
+  }
 }
 
 export function createCapabilityService(deps: CapabilityDeps): CapabilityService {
@@ -172,12 +203,11 @@ export function createCapabilityService(deps: CapabilityDeps): CapabilityService
   }
 
   async function compute(): Promise<RuntimeCapabilities> {
-    const [providers, sandbox, stt, tts] = await Promise.all([
+    const [providers, sandbox, stt] = await Promise.all([
       Promise.all(PROVIDER_PROBES.map(probeProvider)),
       // Piston lists its installed runtimes at this endpoint.
       probeHttp(new URL('/api/v2/runtimes', config.pistonUrl).toString()),
       probeHttp(config.sttUrl),
-      probeHttp(config.ttsUrl),
     ])
 
     const service = (url: string, reachable: boolean): ServiceCapability => ({ url, reachable })
@@ -189,14 +219,15 @@ export function createCapabilityService(deps: CapabilityDeps): CapabilityService
         runtimeCount: Array.isArray(sandbox.body) ? sandbox.body.length : null,
       },
       stt: service(config.sttUrl, stt.reachable),
-      tts: service(config.ttsUrl, tts.reachable),
+      // TTS and VAD run in-process: they are "ready" when their model files are present.
+      tts: ttsCapability(config.ttsModelDir),
+      vad: vadCapability(config.vadModelPath),
       endpoints: {
         bindHost: config.bindHost,
         backend: config.backendOrigin,
         frontend: config.frontendOrigin,
         piston: config.pistonUrl,
         stt: config.sttUrl,
-        tts: config.ttsUrl,
       },
     }
   }

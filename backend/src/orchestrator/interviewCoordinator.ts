@@ -12,6 +12,7 @@ import {
   RoundTypeSchema,
   type ErrorCode,
   type InterviewStatus,
+  type VoiceSessionConfig,
   type WorkspacePatch,
   type WsClientMessage,
   type WsServerMessage,
@@ -44,6 +45,7 @@ import type { BoundRound } from '../rounds/types'
 import type { InterviewFs } from '../storage/interviewFs'
 import type { Scheduler } from '../util/scheduler'
 import type { ClientContext } from '../websocket/wsHub'
+import type { SpeechOutput } from '../voice/speechOutput'
 import { InterviewClock } from './interviewClock'
 import { buildInterviewerSystemPrompt } from './systemPrompt'
 
@@ -67,9 +69,28 @@ export interface CoordinatorDeps {
   scheduler: Scheduler
   /** The active time of the round has run out. The interview should end. */
   onTimeUp?: () => void
+  /**
+   * Starts the spoken side of a reply (DESIGN §9.2). Absent when voice output is not installed; the
+   * coordinator only calls it when the interview has voice and TTS switched on.
+   */
+  speech?: (input: {
+    turnId: string
+    utteranceSeq: number
+    voice: VoiceSessionConfig
+  }) => SpeechOutput
 }
 
 type ChatSend = Extract<WsClientMessage, { type: 'chat.send' }>
+
+/** A candidate message, typed or spoken, on its way into the turn pipeline. */
+export interface CandidateInput {
+  clientTurnId: string
+  text: string
+  inputMode: 'text' | 'voice'
+  patch?: WorkspacePatch
+  whiteboardPngBase64?: string
+  metrics?: { sttMs?: number; flushMs?: number }
+}
 
 interface ActiveTurn {
   turnId: string
@@ -80,6 +101,9 @@ interface ActiveTurn {
   announced: boolean
   done: Promise<void>
   finish: () => void
+  speech?: SpeechOutput
+  /** The reply completed and its speech was handed off, so the turn must not abort it. */
+  speechFinished: boolean
 }
 
 interface Failure {
@@ -142,6 +166,8 @@ export class InterviewCoordinator {
   private utteranceSeq: number
   /** `clientTurnId` -> persisted candidate turn id, so a re-sent message is not saved twice. */
   private readonly clientTurns = new Map<string, string>()
+  /** Speech of the last completed reply, which may still be playing. `stop` ends it. */
+  private lastSpeech: SpeechOutput | undefined
 
   constructor(
     private readonly deps: CoordinatorDeps,
@@ -160,6 +186,11 @@ export class InterviewCoordinator {
     return this.current
   }
 
+  /** True while a candidate message would be refused (a reply is being prepared or streamed). */
+  isBusy(): boolean {
+    return this.current !== 'idle'
+  }
+
   /** The reply being streamed, for a tab that connects mid-turn. */
   activeStream(): { turnId: string; text: string } | undefined {
     const turn = this.active
@@ -169,10 +200,24 @@ export class InterviewCoordinator {
   // ── Candidate messages ────────────────────────────────────────────────────
 
   async chatSend(ctx: ClientContext, message: ChatSend): Promise<void> {
+    return this.submitCandidate(ctx, {
+      clientTurnId: message.clientTurnId,
+      text: message.text,
+      inputMode: 'text',
+      patch: message.patch,
+      whiteboardPngBase64: message.whiteboardPngBase64,
+    })
+  }
+
+  /**
+   * A candidate message, typed (`chat.send`) or spoken (voice). Saves the candidate turn with its
+   * workspace snapshot, then runs the AI reply. Resolves when the reply has ended.
+   */
+  async submitCandidate(ctx: ClientContext, input: CandidateInput): Promise<void> {
     const interview = this.requireActive(ctx)
     if (!interview) return
 
-    const known = this.clientTurns.get(message.clientTurnId)
+    const known = this.clientTurns.get(input.clientTurnId)
     if (known) {
       // The same message arrived again (a retry after a reconnect). Acknowledge it, do not repeat it.
       const row = this.deps.repos.turns.getById(known)
@@ -188,17 +233,17 @@ export class InterviewCoordinator {
 
     let candidate: TurnRow
     try {
-      if (message.patch) this.deps.workspaces.applyPatch(this.id, message.patch)
-      if (message.whiteboardPngBase64) await this.acceptWhiteboardPng(message.whiteboardPngBase64)
+      if (input.patch) this.deps.workspaces.applyPatch(this.id, input.patch)
+      if (input.whiteboardPngBase64) await this.acceptWhiteboardPng(input.whiteboardPngBase64)
       const snapshot = this.deps.workspaces.persistSnapshot(this.id)
       candidate = this.deps.repos.turns.append({
         interviewId: this.id,
         role: 'candidate',
-        inputMode: 'text',
-        contentText: message.text,
+        inputMode: input.inputMode,
+        contentText: input.text,
         snapshotId: snapshot.id,
         interrupted: false,
-        metrics: null,
+        metrics: input.metrics ?? null,
       })
     } catch (err) {
       this.current = 'idle'
@@ -209,7 +254,7 @@ export class InterviewCoordinator {
       throw err
     }
 
-    this.rememberClientTurn(message.clientTurnId, candidate.id)
+    this.rememberClientTurn(input.clientTurnId, candidate.id)
     this.deps.broadcast({ type: 'turn.committed', candidateTurn: toTurnDto(candidate) })
     await this.runAiTurn(candidate)
   }
@@ -267,8 +312,13 @@ export class InterviewCoordinator {
     await this.runAiTurn(last ?? null)
   }
 
-  /** Stops the reply in flight. A partial reply is kept. Resolves once the turn has ended. */
+  /**
+   * Stops the reply in flight and any speech still playing for the last one. A partial reply is
+   * kept. Resolves once the turn has ended.
+   */
   async stop(): Promise<void> {
+    this.lastSpeech?.abort()
+    this.lastSpeech = undefined
     const turn = this.active
     if (!turn) return
     this.current = 'aborting'
@@ -367,6 +417,7 @@ export class InterviewCoordinator {
       announced: false,
       done,
       finish,
+      speechFinished: false,
     }
     this.active = turn
     try {
@@ -375,6 +426,8 @@ export class InterviewCoordinator {
       this.deps.log.error({ err, interviewId: this.id }, 'interviewer turn failed')
       this.report(failureFromError(err))
     } finally {
+      // A reply that did not complete must not keep speaking.
+      if (turn.speech && !turn.speechFinished) turn.speech.abort()
       // No await between the last broadcast of the turn and this reset, so a message that arrives
       // right after `ai.turn_complete` finds the coordinator idle.
       this.active = undefined
@@ -456,7 +509,11 @@ export class InterviewCoordinator {
       workspace,
       previous,
       trigger: candidate
-        ? { kind: 'candidate', inputMode: 'text', text: candidate.contentText }
+        ? {
+            kind: 'candidate',
+            inputMode: candidate.inputMode === 'voice' ? 'voice' : 'text',
+            text: candidate.contentText,
+          }
         : { kind: 'session_start' },
       twistDirective,
       timeNudge: turnTimeNudge(remainingMs, round.durationMs),
@@ -467,12 +524,21 @@ export class InterviewCoordinator {
 
     if (this.current === 'collecting_context') this.current = 'streaming_ai'
     turn.announced = true
+    const utteranceSeq = this.utteranceSeq++
     this.deps.broadcast({
       type: 'ai.turn_start',
       turnId: turn.turnId,
-      utteranceSeq: this.utteranceSeq++,
+      utteranceSeq,
       providerId: provider.id,
     })
+    const voiceOut = interview.voiceConfig.enabled && interview.voiceConfig.ttsEnabled
+    if (voiceOut && this.deps.speech) {
+      turn.speech = this.deps.speech({
+        turnId: turn.turnId,
+        utteranceSeq,
+        voice: interview.voiceConfig,
+      })
+    }
 
     const dispatchedAt = now()
     let ttftMs: number | undefined
@@ -502,6 +568,7 @@ export class InterviewCoordinator {
         if (event.type === 'text_delta') {
           if (ttftMs === undefined) ttftMs = now() - dispatchedAt
           turn.text += event.delta
+          turn.speech?.push(event.delta)
           this.deps.broadcast({ type: 'ai.text_delta', turnId: turn.turnId, delta: event.delta })
         } else if (event.type === 'turn_complete') {
           completed = event.fullText.trim() === '' ? turn.text : event.fullText
@@ -531,6 +598,12 @@ export class InterviewCoordinator {
       })
     }
 
+    const speech = turn.speech
+    if (speech) {
+      speech.finish()
+      turn.speechFinished = true
+      this.lastSpeech = speech
+    }
     const row = repos.turns.append({
       id: turn.turnId,
       interviewId: this.id,
@@ -540,8 +613,14 @@ export class InterviewCoordinator {
       snapshotId: openingSnapshotId,
       assembledPromptDebug: openingDebug,
       interrupted: false,
-      metrics: { ttftMs, totalMs: now() - receivedAt },
+      metrics: { ttftMs, totalMs: now() - receivedAt, ttsFirstAudioMs: speech?.firstAudioMs },
     })
+    if (speech && speech.firstAudioMs === undefined) {
+      // The first sentence was still synthesizing: record its latency when it arrives.
+      speech.onFirstAudio((ttsFirstAudioMs) => {
+        repos.turns.update(row.id, { metrics: { ...row.metrics, ttsFirstAudioMs } })
+      })
+    }
     if (twistDirective !== null) repos.interviews.update(this.id, { twistInjected: true })
     this.deps.broadcast({ type: 'ai.turn_complete', turn: toTurnDto(row) })
   }

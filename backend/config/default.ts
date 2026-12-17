@@ -13,6 +13,12 @@ export const DEFAULT_ENV_FILE = path.join(REPO_ROOT, '.env')
 export const DEFAULT_PROBLEMS_DIR = path.join(REPO_ROOT, 'backend', 'content', 'problems')
 export const DEFAULT_LLD_PROBLEMS_DIR = path.join(REPO_ROOT, 'backend', 'content', 'lld-problems')
 export const DEFAULT_HLD_PROBLEMS_DIR = path.join(REPO_ROOT, 'backend', 'content', 'hld-problems')
+/**
+ * Vocabulary seeded into every STT request (DESIGN §9.1). Generic on purpose: the Phase 10 spike
+ * measured it on whisper.cpp base.en (glossary WER 0.093 vs 0.111 without). Set IP_STT_PROMPT=off to disable.
+ */
+export const DEFAULT_STT_PROMPT =
+  'Software engineering interview. Vocabulary: Big-O, LRU cache, binary search tree, Kubernetes, OAuth, JWT, TCP, DNS, load balancer, microservices, mutex, semaphore, deadlock, thread pool, Postgres, Docker.'
 
 const port = z.coerce.number().int().min(1024, 'must be >= 1024').max(65535, 'must be <= 65535')
 
@@ -40,6 +46,11 @@ const EnvSchema = z
     IP_PROBLEMS_DIR: z.string().min(1).optional(),
     IP_LLD_PROBLEMS_DIR: z.string().min(1).optional(),
     IP_HLD_PROBLEMS_DIR: z.string().min(1).optional(),
+    // Model files for the voice pipeline (DESIGN §9). Missing files disable that stage, not the app.
+    // Default: <IP_DATA_DIR>/models. Kokoro lives in <dir>/onnx-community/Kokoro-82M-v1.0-ONNX.
+    IP_TTS_MODEL_DIR: z.string().min(1).optional(),
+    IP_VAD_MODEL_PATH: z.string().min(1).optional(),
+    IP_STT_PROMPT: z.string().max(2000).optional(),
     IP_CLAUDE_BIN: z.string().min(1).default('claude'),
     IP_CURSOR_AGENT_BIN: z.string().min(1).default('cursor-agent'),
     // `local` runs candidate code in a child process of the backend: weaker isolation, opt-in only.
@@ -90,6 +101,12 @@ export interface Config {
   cursorAgentBin: string
   /** Which sandbox runs candidate code (DESIGN §8). */
   codeRunner: 'piston' | 'local'
+  /** Folder that holds the in-process TTS model (see `kokoroModelRoot`). */
+  ttsModelDir: string
+  /** Silero VAD model file (ONNX). */
+  vadModelPath: string
+  /** Vocabulary prompt for STT. `undefined` when disabled with `IP_STT_PROMPT=off`. */
+  sttPrompt: string | undefined
   logLevel: z.infer<typeof EnvSchema>['LOG_LEVEL']
 }
 
@@ -148,6 +165,7 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
   const env = parsed.data
 
   const host = env.IP_BIND_HOST
+  const dataDir = path.resolve(expandHome(env.IP_DATA_DIR ?? '~/.interview-preparator'))
   const origin = (port: number) => `http://${host}:${port}`
   const frontendOrigin = origin(env.IP_FRONTEND_PORT)
 
@@ -170,7 +188,7 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
         origin(env.IP_BACKEND_PORT),
       ]),
     ],
-    dataDir: path.resolve(expandHome(env.IP_DATA_DIR ?? '~/.interview-preparator')),
+    dataDir,
     problemsDir: env.IP_PROBLEMS_DIR
       ? path.resolve(expandHome(env.IP_PROBLEMS_DIR))
       : DEFAULT_PROBLEMS_DIR,
@@ -183,6 +201,13 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
     claudeBin: env.IP_CLAUDE_BIN,
     cursorAgentBin: env.IP_CURSOR_AGENT_BIN,
     codeRunner: env.IP_CODE_RUNNER,
+    ttsModelDir: env.IP_TTS_MODEL_DIR
+      ? path.resolve(expandHome(env.IP_TTS_MODEL_DIR))
+      : path.join(dataDir, 'models'),
+    vadModelPath: env.IP_VAD_MODEL_PATH
+      ? path.resolve(expandHome(env.IP_VAD_MODEL_PATH))
+      : path.join(dataDir, 'models', 'silero_vad.onnx'),
+    sttPrompt: env.IP_STT_PROMPT === 'off' ? undefined : (env.IP_STT_PROMPT ?? DEFAULT_STT_PROMPT),
     logLevel: env.LOG_LEVEL,
   }
 }

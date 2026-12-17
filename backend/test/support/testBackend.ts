@@ -14,6 +14,8 @@ import { createLogger } from '../../src/logger'
 import { createInterviewFs, type InterviewFs } from '../../src/storage/interviewFs'
 import type { CodeRunnerRegistry } from '../../src/execution/registry'
 import type { Scheduler } from '../../src/util/scheduler'
+import { fakeProviders } from '../../src/voice/fakes'
+import type { VoiceServices } from '../../src/orchestrator/orchestrator'
 
 /** Every test backend answers with these mocks. A test never reaches a real `claude`/`cursor-agent`. */
 export const DEFAULT_MOCK_REPLY: MockProviderOptions['reply'] = () => ({ chunks: ['Hello.'] })
@@ -28,6 +30,8 @@ export interface TestBackend {
   repos: Repositories
   interviewFs: InterviewFs
   dataDir: string
+  /** The fake voice providers in use (absent when voice is unset). */
+  voice?: VoiceServices
   /** e.g. `http://127.0.0.1:52011` */
   url: string
   port: number
@@ -70,6 +74,8 @@ export interface TestBackendOptions {
   structuredReply?: MockProviderOptions['structuredReply']
   /** Code runners. Defaults to the real Piston runner, which tests must not reach: pass a fake. */
   runners?: CodeRunnerRegistry
+  /** Voice providers. Defaults to fakes (no models); `null` leaves voice unset. */
+  voice?: VoiceServices | null
 }
 
 export async function startTestBackend(options: TestBackendOptions = {}): Promise<TestBackend> {
@@ -108,6 +114,8 @@ export async function startTestBackend(options: TestBackendOptions = {}): Promis
     reply,
     structuredReply: options.structuredReply,
   })
+  const voice: VoiceServices | null =
+    options.voice === undefined ? { providers: fakeProviders() } : options.voice
   const backend = createBackend({
     config,
     database,
@@ -118,6 +126,7 @@ export async function startTestBackend(options: TestBackendOptions = {}): Promis
     now: options.now,
     scheduler: options.scheduler,
     runners: options.runners,
+    voice,
   })
   await new Promise<void>((resolve) => backend.server.listen(backendPort, '127.0.0.1', resolve))
 
@@ -126,6 +135,7 @@ export async function startTestBackend(options: TestBackendOptions = {}): Promis
     cursor,
     config,
     backend,
+    ...(voice ? { voice } : {}),
     database,
     repos: createRepositories({ db: database.db }),
     interviewFs: createInterviewFs(dataDir),

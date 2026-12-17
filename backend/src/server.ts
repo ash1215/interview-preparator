@@ -60,7 +60,10 @@ function shutdown(signal: NodeJS.Signals): void {
     .close()
     .then(() => {
       database.close()
-      process.exit(0)
+      // Not process.exit(0): with the VAD model loaded, onnxruntime-node aborts the process in native
+      // teardown on an explicit exit. Setting the code and letting the event loop drain exits cleanly.
+      // The force timer above (unref'd) still ends a process something keeps alive.
+      process.exitCode = 0
     })
     .catch((err: unknown) => {
       log.error({ err }, 'shutdown failed')

@@ -76,8 +76,9 @@ function capabilities(overrides: Partial<RuntimeCapabilities> = {}): RuntimeCapa
     ],
     sandbox: { url: 'http://127.0.0.1:5003', reachable: true, runtimeCount: 4 },
     stt: { url: 'http://127.0.0.1:5004', reachable: false },
-    tts: { url: 'http://127.0.0.1:5005', reachable: false },
-    endpoints: { bindHost: '127.0.0.1', backend: '', frontend: '', piston: '', stt: '', tts: '' },
+    tts: { engine: 'kokoro-js (in-process)', ready: false, path: '', hint: null },
+    vad: { engine: 'silero-vad (onnx)', ready: false, path: '', hint: null },
+    endpoints: { bindHost: '127.0.0.1', backend: '', frontend: '', piston: '', stt: '' },
     ...overrides,
   }
 }

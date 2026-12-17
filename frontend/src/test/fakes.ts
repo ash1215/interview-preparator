@@ -26,12 +26,15 @@ export class FakeSocket implements SocketLike {
   onclose: ((event: CloseEvent) => unknown) | null = null
   onerror: ((event: Event) => unknown) | null = null
   readonly sent: string[] = []
+  /** Binary frames the client sent (microphone audio), copied. */
+  readonly sentBinary: Uint8Array[] = []
   closedByClient = false
 
   constructor(readonly url: string) {}
 
-  send(data: string): void {
-    this.sent.push(data)
+  send(data: string | ArrayBufferView): void {
+    if (typeof data === 'string') this.sent.push(data)
+    else this.sentBinary.push(new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice())
   }
 
   close(): void {

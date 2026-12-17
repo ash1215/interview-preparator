@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import WebSocket from 'ws'
-import { VoiceSessionConfigSchema, parseRoundConfig, type WsServerMessage } from '@ip/shared'
+import {
+  VoiceSessionConfigSchema,
+  encodeTtsFrame,
+  parseRoundConfig,
+  type WsServerMessage,
+} from '@ip/shared'
 import { startTestBackend, type TestBackend } from '../support/testBackend'
 
 type SessionState = Extract<WsServerMessage, { type: 'session.state' }>
@@ -10,8 +15,8 @@ let t: TestBackend
 let interviewId: string
 const sockets: WebSocket[] = []
 
-async function setup(heartbeatMs = 60_000): Promise<void> {
-  t = await startTestBackend({ heartbeatMs })
+async function setup(heartbeatMs = 60_000, options: { voice?: null } = {}): Promise<void> {
+  t = await startTestBackend({ heartbeatMs, ...options })
   interviewId = t.repos.interviews.create({
     roundType: 'dsa',
     status: 'active',
@@ -217,14 +222,16 @@ describe('message handling', () => {
     expect((await client.next<ErrorMessage>()).code).toBe('VALIDATION_ERROR')
   })
 
-  it('reports a valid message that has no handler yet as unsupported', async () => {
+  it('answers a voice message with a recoverable error when voice is not set up', async () => {
+    await t.close()
+    await setup(60_000, { voice: null })
     const client = new Client(wsUrl(), { Origin: t.frontendOrigin })
     await client.next()
     client.send(JSON.stringify({ type: 'voice.ptt_start' }))
-    expect(await client.next<ErrorMessage>()).toMatchObject({
-      code: 'UNSUPPORTED_MESSAGE',
-      recoverable: true,
-    })
+    // The interviewer's opening turn may arrive first; skip frames until the error.
+    let message = await client.next<WsServerMessage>()
+    while (message.type !== 'error') message = await client.next<WsServerMessage>()
+    expect(message).toMatchObject({ code: 'STT_UNAVAILABLE', recoverable: true })
   })
 
   it('dispatches to a registered handler and turns a thrown error into INTERNAL_ERROR', async () => {
@@ -247,13 +254,14 @@ describe('message handling', () => {
     expect(JSON.stringify(error)).not.toContain('boom')
   })
 
-  it('answers malformed and unsupported binary frames with errors, not silence', async () => {
+  it('answers malformed binary frames and refuses server audio sent by a client', async () => {
     const client = new Client(wsUrl(), { Origin: t.frontendOrigin })
     await client.next()
     client.send(Buffer.from([0x09, 1, 2, 3]))
     expect((await client.next<ErrorMessage>()).code).toBe('VALIDATION_ERROR')
 
-    client.send(Buffer.concat([Buffer.from([0x01]), Buffer.alloc(2048)]))
+    // The server only receives microphone audio; a TTS frame sent by a client is refused.
+    client.send(Buffer.from(encodeTtsFrame(1, 24_000, new Int16Array(4))))
     expect((await client.next<ErrorMessage>()).code).toBe('UNSUPPORTED_MESSAGE')
   })
 })

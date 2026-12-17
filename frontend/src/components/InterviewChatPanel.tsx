@@ -6,10 +6,11 @@ import { useSessionStore } from '../stores/sessionStore'
 import { ConnectionBanner } from './ConnectionBanner'
 import { InterviewTimer } from './InterviewTimer'
 import { PhaseBadge } from './PhaseBadge'
+import { VoiceBar } from './VoiceBar'
 
 type Controls = Pick<
   InterviewSessionControls,
-  'sendMessage' | 'stop' | 'retry' | 'pauseResume' | 'endInterview'
+  'sendMessage' | 'stop' | 'retry' | 'pauseResume' | 'endInterview' | 'voice'
 >
 
 const ROLE_LABEL: Record<string, string> = {
@@ -241,6 +242,9 @@ function EndButton({ controls }: { controls: Controls }) {
 }
 
 export function InterviewChatPanel({ controls }: { controls: Controls }) {
+  const connection = useSessionStore((s) => s.connection)
+  const status = useSessionStore((s) => s.status)
+  const voiceLive = connection === 'open' && status === 'active'
   return (
     <section className="chat" aria-label="Interviewer chat">
       <header className="chat__header">
@@ -252,6 +256,7 @@ export function InterviewChatPanel({ controls }: { controls: Controls }) {
       <ConnectionBanner />
       <History />
       <ErrorBar controls={controls} />
+      <VoiceBar voice={controls.voice} live={voiceLive} />
       <Composer controls={controls} />
     </section>
   )

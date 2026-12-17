@@ -22,7 +22,7 @@ export type SocketStatus =
 export interface SocketLike {
   readonly readyState: number
   binaryType: string
-  send(data: string): void
+  send(data: string | ArrayBufferView): void
   close(code?: number, reason?: string): void
   onopen: ((event: Event) => unknown) | null
   onmessage: ((event: MessageEvent) => unknown) | null
@@ -127,6 +127,14 @@ export class ManagedSocket {
     const socket = this.socket
     if (!socket || socket.readyState !== WS_OPEN) return false
     socket.send(JSON.stringify(message))
+    return true
+  }
+
+  /** A binary frame (microphone audio, `0x01`). Dropped when the socket is not open: audio is live, not queued. */
+  sendBinary(frame: Uint8Array): boolean {
+    const socket = this.socket
+    if (!socket || socket.readyState !== WS_OPEN) return false
+    socket.send(frame)
     return true
   }
 

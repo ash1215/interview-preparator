@@ -12,7 +12,12 @@ import { ExecutionService } from './execution/executionService'
 import type { CodeRunnerRegistry } from './execution/registry'
 import { createRepositories } from './db/repositories'
 import type { Logger } from './logger'
-import { createOrchestrator, type Orchestrator } from './orchestrator/orchestrator'
+import {
+  createOrchestrator,
+  type Orchestrator,
+  type VoiceServices,
+} from './orchestrator/orchestrator'
+import { createDefaultVoiceServices } from './voice/defaultVoice'
 import { createOriginPolicy } from './security/originPolicy'
 import { createInterviewFs } from './storage/interviewFs'
 import type { Scheduler } from './util/scheduler'
@@ -33,6 +38,8 @@ export interface BackendDeps {
   /** Clock and timer seams for the orchestrator (tests). */
   now?: () => number
   scheduler?: Scheduler
+  /** Voice providers. Defaults to the real ones from config; `null` turns voice off (tests). */
+  voice?: VoiceServices | null
 }
 
 export interface Backend {
@@ -54,6 +61,11 @@ const ORCHESTRATED: readonly WsClientMessage['type'][] = [
   'workspace.sync',
   'workspace.flush_ack',
   'session.pause_resume',
+  'voice.configure',
+  'voice.ptt_start',
+  'voice.ptt_commit',
+  'voice.barge_in',
+  'voice.playback_status',
 ]
 
 export function createBackend(deps: BackendDeps): Backend {
@@ -63,6 +75,8 @@ export function createBackend(deps: BackendDeps): Backend {
   const interviewFs = createInterviewFs(config.dataDir)
   const capabilities = deps.capabilities ?? createCapabilityService({ config })
   const providers = deps.providers ?? createDefaultProviders(config)
+  const voice =
+    deps.voice === undefined ? createDefaultVoiceServices(config) : (deps.voice ?? undefined)
 
   const hub = createWsHub({ policy, repos, log, heartbeatMs: deps.heartbeatMs })
   const orchestrator = createOrchestrator({
@@ -70,7 +84,9 @@ export function createBackend(deps: BackendDeps): Backend {
     interviewFs,
     providers,
     broadcast: (interviewId, message) => hub.broadcast(interviewId, message),
+    broadcastBinary: (interviewId, bytes) => hub.broadcastBinary(interviewId, bytes),
     disconnect: (interviewId) => hub.closeInterview(interviewId),
+    ...(voice ? { voice } : {}),
     log,
     now: deps.now,
     scheduler: deps.scheduler,
@@ -86,6 +102,7 @@ export function createBackend(deps: BackendDeps): Backend {
     workspace: (interviewId) => orchestrator.workspaceForClient(interviewId),
   })
   for (const type of ORCHESTRATED) hub.on(type, (ctx, message) => orchestrator.handle(ctx, message))
+  hub.onBinary((ctx, frame) => orchestrator.handleBinary(ctx, frame))
   hub.onConnected((ctx, connections) => orchestrator.connected(ctx, connections))
   hub.onDisconnected((interviewId, connections) =>
     orchestrator.disconnected(interviewId, connections),
@@ -112,6 +129,7 @@ export function createBackend(deps: BackendDeps): Backend {
     async close() {
       // Turns and provider processes first, then the sockets that were watching them.
       await orchestrator.closeAll()
+      await voice?.providers.tts?.dispose?.()
       await hub.close()
       await new Promise<void>((resolve) => {
         server.close(() => resolve())

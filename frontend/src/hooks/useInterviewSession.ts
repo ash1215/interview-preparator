@@ -1,7 +1,7 @@
 // Connects one interview page to the backend: loads the interview over REST, opens the managed
 // socket, and routes every server message into the stores.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { WorkspacePatch, WsServerMessage } from '@ip/shared'
+import type { WorkspacePatch, WsClientMessage, WsServerMessage } from '@ip/shared'
 import type { EditorSync } from '../editor/editorSync'
 import { ApiError, api as defaultApi, type Api } from '../services/api'
 import {
@@ -13,6 +13,21 @@ import { lastTurnIndexOf, useChatStreamStore } from '../stores/chatStreamStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { useWorkspaceStore } from '../stores/workspaceStore'
 import { resetInterviewStores } from '../stores'
+import { VoiceController, type WorkspaceSnapshot } from '../voice/voiceController'
+
+/** Voice errors go to the voice bar, not the chat's error bar. */
+const VOICE_ERROR_CODES = new Set(['STT_UNAVAILABLE', 'TTS_UNAVAILABLE', 'VAD_UNAVAILABLE'])
+
+/** The editor's text and drawing as they are now. The picture is drawn first, then the text is read. */
+async function captureWorkspaceFrom(editor: EditorSync | null): Promise<WorkspaceSnapshot> {
+  if (!editor) return {}
+  const png = editor.hasWhiteboard ? await editor.whiteboardPng(true) : null
+  const current = editor.snapshot()
+  return {
+    ...(current ? { patch: current.patch } : {}),
+    ...(png ? { whiteboardPngBase64: png } : {}),
+  }
+}
 
 export type LoadState = 'loading' | 'ready' | 'not_found' | 'error'
 
@@ -32,6 +47,8 @@ export interface SessionDeps {
   socket?: Pick<ManagedSocketOptions, 'createSocket' | 'timers' | 'random' | 'recovery'>
   now?: () => number
   newId?: () => string
+  /** Replaceable in tests: the voice controller (microphone, audio output, browser speech). */
+  voice?: VoiceController
 }
 
 export interface InterviewSessionControls {
@@ -55,6 +72,8 @@ export interface InterviewSessionControls {
    * as it is at that moment, and the server's flush request is answered from it.
    */
   attachEditor(sync: EditorSync | null): void
+  /** Push-to-talk, hands-free, barge-in and reply audio for this interview (see `VoiceController`). */
+  voice: VoiceController
 }
 
 export function useInterviewSession(
@@ -67,6 +86,19 @@ export function useInterviewSession(
   const editorRef = useRef<EditorSync | null>(null)
   const depsRef = useRef(deps)
   depsRef.current = deps
+  // Set once the send function below exists; voice uses it to send words heard in the browser.
+  const sendTextRef = useRef<(text: string) => boolean>(() => false)
+  const [voice] = useState<VoiceController>(
+    () =>
+      deps.voice ??
+      new VoiceController({
+        send: (message: WsClientMessage) => socketRef.current?.send(message) ?? false,
+        sendBinary: (frame) => socketRef.current?.sendBinary(frame) ?? false,
+        captureWorkspace: () => captureWorkspaceFrom(editorRef.current),
+        sendText: (text) => sendTextRef.current(text),
+      }),
+  )
+  useEffect(() => () => voice.dispose(), [voice])
 
   useEffect(() => {
     const d = depsRef.current
@@ -106,6 +138,7 @@ export function useInterviewSession(
           chat.getState().applySessionState(message)
           session.getState().setInterview(message.interview, now())
           workspace.getState().setWorkspace(message.workspace)
+          voice.syncFromServer(message.interview.voice)
           // A message sent just before the connection dropped is sent again. The server ignores
           // a `clientTurnId` it has already seen, so this cannot make a duplicate turn.
           sendPending()
@@ -115,6 +148,12 @@ export function useInterviewSession(
           break
         case 'ai.turn_start':
           chat.getState().aiTurnStart(message.turnId)
+          voice.onServerMessage(message)
+          break
+        case 'voice.vad_status':
+        case 'voice.transcript':
+        case 'ai.tts_sentence':
+          voice.onServerMessage(message)
           break
         case 'ai.text_delta':
           chat.getState().aiTextDelta(message.turnId, message.delta)
@@ -153,6 +192,10 @@ export function useInterviewSession(
           break
         }
         case 'error': {
+          if (VOICE_ERROR_CODES.has(message.code)) {
+            voice.onServerMessage(message)
+            break
+          }
           const { pending } = chat.getState()
           if (pending) {
             // The server never accepted this message. Give the text back to the user.
@@ -169,7 +212,7 @@ export function useInterviewSession(
           break
         }
         default:
-          break // voice.* and ai.tts_sentence arrive in Phase 10
+          break
       }
     }
 
@@ -185,6 +228,7 @@ export function useInterviewSession(
           ...d.socket,
           url: () => interviewSocketUrl(interviewId, lastTurnIndexOf(chat.getState().turns)),
           onMessage: handle,
+          onBinary: (data) => voice.onBinary(data),
           onStatus: (status) => session.getState().setConnection(status, now()),
         })
         socketRef.current = socket
@@ -206,7 +250,7 @@ export function useInterviewSession(
       socketRef.current = undefined
       resetInterviewStores()
     }
-  }, [interviewId])
+  }, [interviewId, voice])
 
   const sendMessage = useCallback((text: string): boolean => {
     const trimmed = text.trim()
@@ -287,6 +331,8 @@ export function useInterviewSession(
     editorRef.current = sync
   }, [])
 
+  sendTextRef.current = sendMessage
+
   return {
     load,
     loadError,
@@ -297,5 +343,6 @@ export function useInterviewSession(
     endInterview,
     syncWorkspace,
     attachEditor,
+    voice,
   }
 }

@@ -33,6 +33,7 @@ export const ERROR_CODES = [
   'SANDBOX_TIMEOUT',
   'STT_UNAVAILABLE',
   'TTS_UNAVAILABLE',
+  'VAD_UNAVAILABLE',
   'EVALUATION_FAILED',
   'UNSUPPORTED_MESSAGE',
   'INTERNAL_ERROR',
@@ -303,12 +304,23 @@ export interface ServiceCapability {
   reachable: boolean
 }
 
+/** A model that runs in-process: ready when its files are on disk. */
+export interface LocalModelCapability {
+  engine: string
+  ready: boolean
+  /** The model file or folder the backend reads. */
+  path: string
+  /** Actionable next step when not ready; `null` when ready. */
+  hint: string | null
+}
+
 export interface RuntimeCapabilities {
   checkedAt: number
   providers: ProviderCapability[]
   sandbox: ServiceCapability & { runtimeCount: number | null }
   stt: ServiceCapability
-  tts: ServiceCapability
+  tts: LocalModelCapability
+  vad: LocalModelCapability
   /** Effective, non-secret addresses, shown in Settings for diagnosis. */
   endpoints: {
     bindHost: string
@@ -316,7 +328,6 @@ export interface RuntimeCapabilities {
     frontend: string
     piston: string
     stt: string
-    tts: string
   }
 }
 

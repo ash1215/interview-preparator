@@ -3,11 +3,15 @@
 // calls `closeAll` (this closes PLAN P3.6: no provider process outlives the server).
 import {
   RoundTypeSchema,
+  encodeTtsFrame,
+  pcmBytesToInt16,
   type EvaluationState,
   type InterviewStatus,
+  type VoiceSessionConfig,
   type WorkspacePatch,
   type WorkspaceState,
   type WsClientMessage,
+  type BinaryFrame,
 } from '@ip/shared'
 import type { AiProviderRegistry } from '../ai/registry'
 import { FlushBarrier } from '../context/flushBarrier'
@@ -17,6 +21,9 @@ import type { Repositories } from '../db/repositories'
 import type { Logger } from '../logger'
 import { bindRound } from '../rounds/registry'
 import type { InterviewFs } from '../storage/interviewFs'
+import { createSpeechOutput } from '../voice/speechOutput'
+import { VoiceController, type VoiceFlushResult } from '../voice/voiceController'
+import type { VoiceProviders } from '../voice/types'
 import { realScheduler, type Scheduler } from '../util/scheduler'
 import type { ClientContext, WsHub } from '../websocket/wsHub'
 import { InterviewCoordinator } from './interviewCoordinator'
@@ -24,14 +31,23 @@ import { InterviewFinisher, type EndReason } from './interviewFinisher'
 
 export { EndInterviewError } from './interviewFinisher'
 
+/** Voice services shared by every interview. Absent when voice is not wired (tests, minimal runs). */
+export interface VoiceServices {
+  providers: VoiceProviders
+  sttPrompt?: string
+}
+
 export interface OrchestratorDeps {
   repos: Repositories
   interviewFs: InterviewFs
   providers: AiProviderRegistry
   /** Sends a message to every tab connected to the interview. */
   broadcast: WsHub['broadcast']
+  /** Sends a binary frame to every tab connected to the interview (TTS audio). */
+  broadcastBinary?: (interviewId: string, bytes: Uint8Array) => void
   /** Closes every tab connected to the interview. */
   disconnect: WsHub['closeInterview']
+  voice?: VoiceServices
   log: Logger
   now?: () => number
   scheduler?: Scheduler
@@ -41,6 +57,8 @@ export interface Orchestrator {
   readonly workspaces: LiveWorkspaceCache
   readonly flush: FlushBarrier
   handle(ctx: ClientContext, message: WsClientMessage): Promise<void>
+  /** A binary frame from the browser (microphone PCM). */
+  handleBinary(ctx: ClientContext, frame: BinaryFrame): void
   /** A tab connected: counts toward the clock, and the interviewer opens if nothing was said yet. */
   connected(ctx: ClientContext, connections: number): Promise<void>
   disconnected(interviewId: string, connections: number): void
@@ -69,6 +87,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   const now = deps.now ?? Date.now
   const scheduler = deps.scheduler ?? realScheduler
   const coordinators = new Map<string, InterviewCoordinator>()
+  const voices = new Map<string, VoiceController>()
 
   const workspaces = new LiveWorkspaceCache({
     repos,
@@ -97,6 +116,68 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     now,
   })
 
+  /** Asks the open tabs to flush their editor and whiteboard state, bounded by the flush deadline. */
+  async function flushWorkspace(interviewId: string): Promise<VoiceFlushResult> {
+    const started = now()
+    const needWhiteboardPng = workspaces.get(interviewId).whiteboardSceneVersion !== null
+    const result = await flush.request(
+      interviewId,
+      (message) => deps.broadcast(interviewId, message),
+      { needWhiteboardPng },
+    )
+    if (result.patchError) {
+      deps.broadcast(interviewId, {
+        type: 'error',
+        code: 'VALIDATION_ERROR',
+        message: result.patchError,
+        recoverable: true,
+      })
+    }
+    return {
+      flushMs: now() - started,
+      ...(result.whiteboardPngBase64 ? { whiteboardPngBase64: result.whiteboardPngBase64 } : {}),
+    }
+  }
+
+  /** The spoken side of a reply, when TTS is installed. Audio goes out as `0x02` frames. */
+  function speechFactory(
+    interviewId: string,
+  ):
+    | ((input: {
+        turnId: string
+        utteranceSeq: number
+        voice: VoiceSessionConfig
+      }) => ReturnType<typeof createSpeechOutput>)
+    | undefined {
+    const tts = deps.voice?.providers.tts
+    const sendBytes = deps.broadcastBinary
+    if (!tts || !sendBytes) return undefined
+    return ({ turnId, utteranceSeq, voice }) =>
+      createSpeechOutput({
+        utteranceSeq,
+        provider: tts,
+        voiceId: voice.voiceId,
+        speed: voice.speed,
+        now,
+        sendSentence: (seq, spokenText) =>
+          deps.broadcast(interviewId, {
+            type: 'ai.tts_sentence',
+            turnId,
+            utteranceSeq: seq,
+            spokenText,
+          }),
+        sendAudio: (seq, sampleHz, pcm) =>
+          sendBytes(interviewId, encodeTtsFrame(seq, sampleHz, pcm)),
+        onError: (error) =>
+          deps.broadcast(interviewId, {
+            type: 'error',
+            code: error.code,
+            message: error.message,
+            recoverable: true,
+          }),
+      })
+  }
+
   /** The coordinator for an interview that exists, or `undefined` after telling the sender. */
   function coordinatorFor(ctx: ClientContext): InterviewCoordinator | undefined {
     const existing = coordinators.get(ctx.interviewId)
@@ -117,6 +198,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         log,
         now,
         scheduler,
+        speech: speechFactory(ctx.interviewId),
         onTimeUp: () => {
           try {
             finisher.end(ctx.interviewId, { reason: 'time_up' })
@@ -134,6 +216,42 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     return created
   }
 
+  /** The voice controller for an interview, created on first use. */
+  function voiceFor(ctx: ClientContext): VoiceController | undefined {
+    const existing = voices.get(ctx.interviewId)
+    if (existing) return existing
+    const coordinator = coordinatorFor(ctx)
+    if (!coordinator) return undefined
+    const services = deps.voice
+    if (!services) {
+      ctx.sendError('STT_UNAVAILABLE', 'Voice is not set up on this server', true)
+      return undefined
+    }
+    const interview = repos.interviews.getById(ctx.interviewId)
+    if (!interview) return undefined
+    const interviewId = ctx.interviewId
+    const created = new VoiceController(
+      {
+        interviewId,
+        providers: services.providers,
+        ...(services.sttPrompt ? { sttPrompt: services.sttPrompt } : {}),
+        now,
+        log,
+        broadcast: (message) => deps.broadcast(interviewId, message),
+        coordinator: {
+          submitVoice: (senderCtx, submission) =>
+            coordinator.submitCandidate(senderCtx, { ...submission, inputMode: 'voice' }),
+          stop: () => coordinator.stop(),
+          isBusy: () => coordinator.isBusy(),
+        },
+        flush: () => flushWorkspace(interviewId),
+      },
+      interview.voiceConfig,
+    )
+    voices.set(interviewId, created)
+    return created
+  }
+
   return {
     workspaces,
     flush,
@@ -143,6 +261,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         // Late or foreign acknowledgements are dropped quietly: the barrier already moved on.
         flush.acknowledge(ctx.interviewId, message)
         return
+      }
+      if (message.type === 'voice.configure') {
+        return configureVoice(ctx, message.config)
       }
       const coordinator = coordinatorFor(ctx)
       if (!coordinator) return
@@ -157,9 +278,34 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           return coordinator.workspaceSync(ctx, message.patch)
         case 'session.pause_resume':
           return coordinator.pauseResume(ctx, message.action)
+        case 'voice.ptt_start':
+          voiceFor(ctx)?.pttStart(ctx)
+          return
+        case 'voice.ptt_commit':
+          voiceFor(ctx)?.pttCommit(ctx, {
+            ...(message.patch ? { patch: message.patch } : {}),
+            ...(message.whiteboardPngBase64
+              ? { whiteboardPngBase64: message.whiteboardPngBase64 }
+              : {}),
+          })
+          return
+        case 'voice.barge_in':
+          return coordinator.stop()
+        case 'voice.playback_status':
+          voiceFor(ctx)?.playbackStatus(message.playing)
+          return
         default:
-          ctx.sendError('UNSUPPORTED_MESSAGE', `"${message.type}" is not available yet`)
+          // Every client message type is handled above; this only keeps the switch exhaustive.
+          ctx.sendError('UNSUPPORTED_MESSAGE', 'That message is not available yet')
       }
+    },
+
+    handleBinary(ctx, frame) {
+      if (frame.kind !== 'mic') {
+        ctx.sendError('UNSUPPORTED_MESSAGE', 'Only microphone audio is accepted from the browser')
+        return
+      }
+      voiceFor(ctx)?.onMic(ctx, pcmBytesToInt16(frame.pcm))
     },
 
     async connected(ctx, connections) {
@@ -185,6 +331,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       await finisher.cancel(interviewId)
       const coordinator = coordinators.get(interviewId)
       coordinators.delete(interviewId)
+      voices.get(interviewId)?.dispose()
+      voices.delete(interviewId)
       await coordinator?.shutdown()
       flush.cancel(interviewId)
       deps.disconnect(interviewId)
@@ -207,8 +355,17 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       await finisher.cancel()
       const all = [...coordinators.values()]
       coordinators.clear()
+      for (const voice of voices.values()) voice.dispose()
+      voices.clear()
       await Promise.allSettled(all.map((c) => c.shutdown()))
       await providers.closeAll()
     },
+  }
+
+  /** `voice.configure`: stored with the interview, and applied to the live controller at once. */
+  function configureVoice(ctx: ClientContext, config: VoiceSessionConfig): void {
+    if (!coordinatorFor(ctx)) return
+    repos.interviews.update(ctx.interviewId, { voiceConfig: config })
+    voiceFor(ctx)?.configure(config)
   }
 }

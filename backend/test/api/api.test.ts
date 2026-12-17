@@ -58,14 +58,14 @@ describe('health', () => {
             providers: [],
             sandbox: { url: 'x', reachable: false, runtimeCount: null },
             stt: { url: 'x', reachable: false },
-            tts: { url: 'x', reachable: false },
+            tts: { engine: 'e', ready: false, path: 'p', hint: 'h' },
+            vad: { engine: 'e', ready: false, path: 'p', hint: 'h' },
             endpoints: {
               bindHost: '127.0.0.1',
               backend: 'b',
               frontend: 'f',
               piston: 'p',
               stt: 's',
-              tts: 't',
             },
           }
         },

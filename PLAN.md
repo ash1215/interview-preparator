@@ -344,25 +344,41 @@ Legend: `[x]` done · `[ ]` todo · **Deps** = must be finished first · **Gate*
 ## Phase 10 — Voice (STT / TTS / barge-in)
 **Deps:** Phase 7 (benefits from 8/9 for turn-flush). **Goal:** optional hands-free or push-to-talk voice on top of the same turn pipeline. (**PRD Phase 3**)
 
-- [ ] `P10.1` `SttProvider` / `TtsProvider` interfaces + registries + `FakeStt` / `FakeTts`
-- [ ] `P10.2` Frontend `mic-pcm-processor.js` AudioWorklet (48/44.1 kHz → 16 kHz Int16, 1024-sample frames, `0x01` header, transferable buffers)
-- [ ] `P10.3` `audioEngine.ts`: `getUserMedia` constraints, permission/error UX, mute, device picker
-- [ ] `P10.4` `PcmPlaybackScheduler`: gapless scheduling, `utteranceSeq` filtering, `flushForBargeIn()`, `playback_status` events
-- [ ] `P10.5` Push-to-talk path first: `voice.ptt_start/commit` → STT → normal turn pipeline (no VAD yet)
-- [ ] `P10.6` STT provider #1 (choose after a short bake-off on this machine: `whisper.cpp` server vs Moonshine), CS-jargon prompt seeding, `IP_STT_URL`
-- [ ] `P10.7` Browser `SpeechRecognition` fallback for zero-install
-- [ ] `P10.8` `speechSanitizer.ts` (markdown/code removal, Big-O and acronym rewriting) and `sentenceChunker.ts` (abbreviation-aware, early clause split for first audio)
-- [ ] `P10.9` TTS provider #1 (`kokoro-js` in-process, or Kokoro-FastAPI via `IP_TTS_URL`), ordered `TtsQueue` with abort checks, `0x02` frames with `utteranceSeq` + `sampleHz`
-- [ ] `P10.10` Browser `speechSynthesis` fallback
-- [ ] `P10.11` `sileroVad.ts` (ONNX, 512-sample windows), pre-speech ring buffer (320 ms), thresholds + confirm frames
-- [ ] `P10.12` `voiceTurnController.ts`: hands-free state machine (`idle/speaking/thinking_hold`), configurable silence (800/1350/2200 ms), incomplete-clause +650 ms hold, merge continued speech into the same turn
-- [ ] `P10.13` Echo guard: raised thresholds while `playback_status.playing`; barge-in → abort AI turn, bump `utteranceSeq`, client flush, persist `interrupted=1`
-- [ ] `P10.14` Parallel `workspace.request_flush` + STT on VAD `speech_end` (`Promise.all`)
-- [ ] `P10.15` Voice UI: mic/PTT control, VAD indicator, live partial transcript, TTS mute/stop, settings (silence profile, voice, speed)
-- [ ] `P10.16` Per-turn latency metrics (`sttMs`, `flushMs`, `ttftMs`, `ttsFirstAudioMs`) and a diagnostics pill
+- [x] `P10.1` `SttProvider` / `TtsProvider` interfaces + registries + `FakeStt` / `FakeTts`
+- [x] `P10.2` Frontend `mic-pcm-processor.js` AudioWorklet (48/44.1 kHz → 16 kHz Int16, 1024-sample frames, `0x01` header, transferable buffers)
+- [x] `P10.3` `audioEngine.ts`: `getUserMedia` constraints, permission/error UX, mute, device picker
+- [x] `P10.4` `PcmPlaybackScheduler`: gapless scheduling, `utteranceSeq` filtering, `flushForBargeIn()`, `playback_status` events
+- [x] `P10.5` Push-to-talk path first: `voice.ptt_start/commit` → STT → normal turn pipeline (no VAD yet)
+- [x] `P10.6` STT provider #1 (choose after a short bake-off on this machine: `whisper.cpp` server vs Moonshine), CS-jargon prompt seeding, `IP_STT_URL`
+- [x] `P10.7` Browser `SpeechRecognition` fallback for zero-install
+- [x] `P10.8` `speechSanitizer.ts` (markdown/code removal, Big-O and acronym rewriting) and `sentenceChunker.ts` (abbreviation-aware, early clause split for first audio)
+- [x] `P10.9` TTS provider #1 (`kokoro-js` in-process, or Kokoro-FastAPI via `IP_TTS_URL`), ordered `TtsQueue` with abort checks, `0x02` frames with `utteranceSeq` + `sampleHz`
+- [x] `P10.10` Browser `speechSynthesis` fallback
+- [x] `P10.11` `sileroVad.ts` (ONNX, 512-sample windows), pre-speech ring buffer (320 ms), thresholds + confirm frames
+- [x] `P10.12` `voiceTurnController.ts`: hands-free state machine (`idle/speaking/thinking_hold`), configurable silence (800/1350/2200 ms), incomplete-clause +650 ms hold, merge continued speech into the same turn
+- [x] `P10.13` Echo guard: raised thresholds while `playback_status.playing`; barge-in → abort AI turn, bump `utteranceSeq`, client flush, persist `interrupted=1`
+- [x] `P10.14` Parallel `workspace.request_flush` + STT on VAD `speech_end` (`Promise.all`)
+- [x] `P10.15` Voice UI: mic/PTT control, VAD indicator, live partial transcript, TTS mute/stop, settings (silence profile, voice, speed)
+- [x] `P10.16` Per-turn latency metrics (`sttMs`, `flushMs`, `ttftMs`, `ttsFirstAudioMs`) and a diagnostics pill
 - [ ] `P10.17` Tests: synthetic PCM fixtures (thinking pause vs end of turn, trailing "because", echo rejection), chunker/sanitizer matrices, barge-in drops stale frames
 
 **Gate:** speak a full DSA turn and an HLD turn while drawing; reply audio starts under ~2.2 s on this machine, interrupting stops audio in under ~100 ms, and the AI sees the code/board state as of the end of speech.
+
+**Phase 10 gate status: NOT PASSED** (2026-12-17), in progress. Measured in the in-IDE browser on the DSA interview, against the real whisper.cpp server and Kokoro:
+- DSA turn spoken by fake mic → STT (~170 ms) → AI reply → TTS playback: works.
+- Reply audio starts 4.3 s after release (earlier runs 5.7–7.6 s). Target ~2.2 s. First token 2.5–3.4 s (Claude CLI) dominates. **Accepted for Phase 10** (product decision); revisit with a faster or streaming provider.
+- Barge-in stops audio 418 ms after speech onset (was ~4.5 s before the worker fix). Target ~100 ms. The echo guard (5 windows above 0.78 while playing, ~160 ms) plus 64 ms mic framing is the floor. **Kept at 5 windows** (product decision: avoids self-interruption from speaker echo); known gap.
+- HLD turn with drawing: not run. AI seeing the code/board as of end of speech: not verified (Monaco editing does not work in the in-IDE browser).
+- P10.17 fixture tests partly written (detector, echo, chunker, sanitizer, barge-in); the synthetic PCM fixtures (thinking pause, trailing "because") are not.
+
+**Deviations (Phase 10):**
+- STT is whisper.cpp `ggml-base.en` (not Moonshine); a generic CS glossary is the default prompt (`IP_STT_PROMPT=off` disables it).
+- TTS is `kokoro-js` run on a worker thread per sentence (`kokoroWorker.ts`): synthesis on the main thread froze mic/VAD for the whole sentence. `IP_TTS_URL` is unused.
+- VAD is Silero v5 ONNX; `onnxruntime-node` is pinned to 1.21.0 (root overrides and backend dep).
+- STT is batch per utterance (no interim STT from the server); interim text comes from browser `SpeechRecognition` only when that path is selected.
+- Capabilities report local model readiness (`tts`, `vad`), installed by `scripts/setup-voice.sh` (no sudo).
+- Browser `SpeechRecognition` and `speechSynthesis` are the zero-install fallbacks.
+- Shutdown: `process.exit()` aborts in onnxruntime's native teardown once the VAD model is loaded, so `server.ts` lets the loop drain instead.
 
 ---
 

@@ -30,6 +30,7 @@
   },
   "overrides": {
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "onnxruntime-node": "1.21.0"
   }
 }

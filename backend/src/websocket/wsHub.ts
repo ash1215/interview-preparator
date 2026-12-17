@@ -9,6 +9,7 @@ import {
   WS_HEARTBEAT_MS,
   decodeBinaryFrame,
   parseClientMessage,
+  type BinaryFrame,
   type ErrorCode,
   type WorkspaceState,
   type WsClientMessage,
@@ -31,6 +32,7 @@ export interface ClientContext {
 }
 
 export type ClientHandler = (ctx: ClientContext, message: WsClientMessage) => void | Promise<void>
+export type BinaryHandler = (ctx: ClientContext, frame: BinaryFrame) => void | Promise<void>
 
 /** What `session.state` needs from the orchestrator, which is built after the hub. */
 export interface SessionSource {
@@ -52,6 +54,8 @@ export interface WsHub {
   attach(server: HttpServer): void
   /** Registers the handler for one control message type. Unregistered types get an error frame. */
   on(type: WsClientMessage['type'], handler: ClientHandler): void
+  /** Handles binary frames (microphone PCM). Without a handler they answer `UNSUPPORTED_MESSAGE`. */
+  onBinary(handler: BinaryHandler): void
   /** Supplies the live parts of `session.state`. Must be set before the first connection. */
   setSessionSource(source: SessionSource): void
   /** Runs after `session.state` was sent to a new tab. `connections` counts that tab. */
@@ -60,6 +64,8 @@ export interface WsHub {
   onDisconnected(handler: (interviewId: string, connections: number) => void): void
   /** Sends to every tab connected to the interview. */
   broadcast(interviewId: string, message: WsServerMessage): void
+  /** Sends a binary frame (TTS audio) to every tab connected to the interview. */
+  broadcastBinary(interviewId: string, bytes: Uint8Array): void
   /** Closes every tab connected to the interview (for example after it was deleted). */
   closeInterview(interviewId: string): void
   connectionCount(interviewId?: string): number
@@ -91,6 +97,7 @@ export function createWsHub(options: WsHubOptions): WsHub {
   const handlers = new Map<string, ClientHandler>()
   let heartbeat: NodeJS.Timeout | undefined
   let sessionSource: SessionSource | undefined
+  let binaryHandler: BinaryHandler | undefined
   let connectedHandler: Parameters<WsHub['onConnected']>[0] | undefined
   let disconnectedHandler: Parameters<WsHub['onDisconnected']>[0] | undefined
 
@@ -139,10 +146,21 @@ export function createWsHub(options: WsHubOptions): WsHub {
   async function onMessage(state: ClientState, data: RawData, isBinary: boolean): Promise<void> {
     const ctx = contextFor(state)
     if (isBinary) {
-      // Audio is accepted once the voice pipeline exists (Phase 10).
       const frame = decodeBinaryFrame(toBytes(data))
-      if (!frame) ctx.sendError('VALIDATION_ERROR', 'malformed binary frame')
-      else ctx.sendError('UNSUPPORTED_MESSAGE', 'audio frames are not accepted yet')
+      if (!frame) {
+        ctx.sendError('VALIDATION_ERROR', 'malformed binary frame')
+        return
+      }
+      if (!binaryHandler) {
+        ctx.sendError('UNSUPPORTED_MESSAGE', 'audio frames are not accepted here')
+        return
+      }
+      try {
+        await binaryHandler(ctx, frame)
+      } catch (err) {
+        log.error({ err, interviewId: state.interviewId }, 'ws binary handler failed')
+        ctx.sendError('INTERNAL_ERROR', 'Something went wrong handling that audio')
+      }
       return
     }
 
@@ -260,6 +278,9 @@ export function createWsHub(options: WsHubOptions): WsHub {
     setSessionSource(source) {
       sessionSource = source
     },
+    onBinary(handler) {
+      binaryHandler = handler
+    },
     onConnected(handler) {
       connectedHandler = handler
     },
@@ -269,6 +290,13 @@ export function createWsHub(options: WsHubOptions): WsHub {
     broadcast(interviewId, message) {
       for (const state of clients.values()) {
         if (state.interviewId === interviewId) sendTo(state.socket, message)
+      }
+    },
+    broadcastBinary(interviewId, bytes) {
+      for (const state of clients.values()) {
+        if (state.interviewId === interviewId && state.socket.readyState === WebSocket.OPEN) {
+          state.socket.send(bytes, { binary: true })
+        }
       }
     },
     closeInterview(interviewId) {

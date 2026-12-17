@@ -515,6 +515,112 @@ textarea {
   flex: 1;
 }
 
+/* ── Voice bar (Phase 10) ─────────────────────────────────────────────────── */
+
+.voice {
+  margin-top: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.voice__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.voice__modes {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.voice__modes [aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.voice__ptt {
+  min-width: 10rem;
+  user-select: none;
+  touch-action: none;
+}
+
+.voice__ptt--held {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--accent-text);
+}
+
+.voice__vad {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--muted);
+}
+
+.voice__dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--border);
+}
+
+.voice__vad--speaking .voice__dot {
+  background: var(--danger);
+}
+
+.voice__vad--thinking_hold .voice__dot {
+  background: var(--accent);
+}
+
+.voice__interim {
+  margin: 0.25rem 0 0;
+  font-style: italic;
+  color: var(--muted);
+}
+
+.voice__notice,
+.voice__error {
+  margin: 0.25rem 0 0;
+  color: var(--danger);
+}
+
+.voice__latency {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.voice__device {
+  font-size: 0.8rem;
+}
+
+.voice__settings {
+  margin-top: 0.4rem;
+}
+
+.voice__settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.5rem 1rem;
+  margin-top: 0.5rem;
+}
+
+.voice__settings-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.voice__check {
+  flex-direction: row !important;
+  align-items: center;
+}
+
+.voice__hint {
+  margin: 0.4rem 0 0;
+}
+
 /* ── DSA workspace: problem, editor, console ──────────────────────────────── */
 
 .resize-handle--horizontal {

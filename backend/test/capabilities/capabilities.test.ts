@@ -1,6 +1,12 @@
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createCapabilityService, type CapabilityConfig } from '../../src/capabilities'
 import type { CommandResult } from '../../src/ai/cliRunner'
+import { KOKORO_MODEL_ID, KOKORO_REQUIRED_FILES } from '../../src/voice/kokoroTts'
+
+const emptyDir = mkdtempSync(path.join(tmpdir(), 'ip-caps-empty-'))
 
 const config: CapabilityConfig = {
   bindHost: '127.0.0.1',
@@ -8,7 +14,8 @@ const config: CapabilityConfig = {
   frontendOrigin: 'http://127.0.0.1:5002',
   pistonUrl: 'http://127.0.0.1:5003',
   sttUrl: 'http://127.0.0.1:5004',
-  ttsUrl: 'http://127.0.0.1:5005',
+  ttsModelDir: emptyDir,
+  vadModelPath: path.join(emptyDir, 'silero_vad.onnx'),
   claudeBin: 'claude',
   cursorAgentBin: 'cursor-agent',
 }
@@ -87,8 +94,31 @@ describe('capabilities', () => {
     ])
     expect(caps.sandbox).toEqual({ url: config.pistonUrl, reachable: true, runtimeCount: 2 })
     expect(caps.stt.reachable).toBe(true)
-    expect(caps.tts.reachable).toBe(false)
+    expect(caps.tts.ready).toBe(false)
+    expect(caps.tts.hint).toContain('scripts/setup-voice.sh')
+    expect(caps.vad.ready).toBe(false)
     expect(caps.endpoints.backend).toBe('http://127.0.0.1:5001')
+    expect(caps.endpoints).not.toHaveProperty('tts')
+  })
+
+  it('reports the in-process voice models ready when their files are on disk', async () => {
+    const modelDir = mkdtempSync(path.join(tmpdir(), 'ip-caps-models-'))
+    const root = path.join(modelDir, KOKORO_MODEL_ID)
+    for (const file of KOKORO_REQUIRED_FILES) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+      writeFileSync(path.join(root, file), 'x')
+    }
+    const vadModelPath = path.join(modelDir, 'silero_vad.onnx')
+    writeFileSync(vadModelPath, 'x')
+    const m = fakeMachine({ binaries: {} })
+    const caps = await createCapabilityService({
+      config: { ...config, ttsModelDir: modelDir, vadModelPath },
+      resolve: m.resolve,
+      run: m.run,
+      fetch: m.fetchFn,
+    }).get()
+    expect(caps.tts).toMatchObject({ ready: true, hint: null, path: root })
+    expect(caps.vad).toMatchObject({ ready: true, hint: null, path: vadModelPath })
   })
 
   it('explains a missing binary and how to fix it', async () => {
