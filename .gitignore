@@ -4,3 +4,10 @@ dist/
 .env.local
 *.log
 .DS_Store
+
+# Playwright output
+test-results/
+playwright-report/
+
+# Desktop launcher: machine-specific, written by npm run desktop:build
+desktop/repo-root.json

@@ -3,6 +3,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import type { RoundBlueprintDto, RoundType, RuntimeCapabilities } from '@ip/shared'
 import { roundLabel } from '../lib/format'
+import { presetsFor, type RoundPreset } from '../lib/presets'
 import { ApiError } from '../services/api'
 import { useCreateInterview } from '../services/queries'
 import {
@@ -153,6 +154,8 @@ export function RoundConfigurator(props: {
   const [edits, setEdits] = useState<Record<string, unknown>>({})
   const [providerChoice, setProviderChoice] = useState<string | null>(null)
   const [model, setModel] = useState('')
+  // The preset the fields came from, or '' once the candidate has changed a field by hand.
+  const [presetId, setPresetId] = useState('')
   const [problemText, setProblemText] = useState('')
   const [voiceMode, setVoiceMode] = useState<VoiceChoice>('off')
   const create = useCreateInterview()
@@ -168,9 +171,25 @@ export function RoundConfigurator(props: {
   const blocked = noProvider || !provider?.available || missingProblem
   const serverErrors = create.error instanceof ApiError ? create.error.fieldErrors() : {}
 
+  const presets = useMemo(() => presetsFor(blueprints.map((b) => b.roundType)), [blueprints])
+  const preset: RoundPreset | undefined = presets.find((p) => p.id === presetId)
+
   function selectRound(next: RoundType): void {
     setRoundType(next)
     setEdits({})
+    setPresetId('')
+    create.reset()
+  }
+
+  function applyPreset(id: string): void {
+    setPresetId(id)
+    const next = presets.find((p) => p.id === id)
+    if (!next) {
+      setEdits({})
+      return
+    }
+    setRoundType(next.roundType)
+    setEdits({ ...next.config })
     create.reset()
   }
 
@@ -209,6 +228,21 @@ export function RoundConfigurator(props: {
         ))}
       </div>
 
+      {presets.length > 0 && (
+        <div className="field">
+          <label htmlFor="preset">Preset</label>
+          <select id="preset" value={presetId} onChange={(e) => applyPreset(e.target.value)}>
+            <option value="">Custom</option>
+            {presets.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          {preset && <p className="field__hint">{preset.description}</p>}
+        </div>
+      )}
+
       <div className="fields">
         {fields.map((field) => (
           <FieldInput
@@ -216,7 +250,10 @@ export function RoundConfigurator(props: {
             field={field}
             value={config[field.key]}
             error={serverErrors[`config.${field.key}`]}
-            onChange={(value) => setEdits((prev) => ({ ...prev, [field.key]: value }))}
+            onChange={(value) => {
+              setPresetId('')
+              setEdits((prev) => ({ ...prev, [field.key]: value }))
+            }}
           />
         ))}
       </div>

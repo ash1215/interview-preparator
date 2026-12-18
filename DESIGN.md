@@ -234,6 +234,7 @@ const EnvSchema = z.object({
 | **Vite** (`vite.config.ts`) | `loadEnv(mode, path.resolve(__dirname, '..'), 'IP_')` → `server.port = IP_FRONTEND_PORT`, `server.host = IP_BIND_HOST`, **`server.strictPort = true`** (Vite otherwise silently bumps to the next free port, which would break the origin allow-list), `server.proxy = { '/api': http://host:IP_BACKEND_PORT, '/ws': { target: ws://host:IP_BACKEND_PORT, ws: true } }`. |
 | **`docker-compose.yml`** | Compose auto-reads the root `.env`: `ports: ["${IP_BIND_HOST:-127.0.0.1}:${IP_PISTON_PORT:-5003}:2000"]` — the *host* port is configurable while the container-internal port (`2000`) stays fixed. Optional sidecars follow the same pattern. |
 | **`pistonRunner.ts` / STT / TTS clients** | Use `config.pistonUrl` / `config.sttUrl` / `config.ttsUrl` only. |
+| **Desktop launcher** (`desktop/`) | Reads the default ports from `.env.example` and `.env`, lets the user change app/Piston/STT ports on a ports screen before the first start, then passes all five as `IP_*` shell variables (which beat `.env`) plus `IP_FRONTEND_DIST` so the backend serves the built UI on `IP_BACKEND_PORT`. Opens `http://<IP_BIND_HOST>:<backend port>`, which is already in `allowedOrigins`. |
 | **Playwright E2E** | Starts its own stack on a separate port block via env (`IP_BACKEND_PORT=5101 IP_FRONTEND_PORT=5102 …`) so tests can run next to a developer's live instance. |
 
 #### Running next to `claude-workbench`

@@ -270,6 +270,34 @@ describe('round form', () => {
     })
   })
 
+  it('fills the fields from a preset, sends them, and falls back to Custom once a field is edited', async () => {
+    renderHome()
+    await screen.findByRole('form', { name: 'Start an interview' })
+
+    // This page's blueprints are DSA and LLD, so the DSA preset is the one on offer here.
+    fireEvent.change(screen.getByLabelText('Preset'), { target: { value: 'faang-dsa-45' } })
+    expect((screen.getByLabelText('Difficulty') as HTMLSelectElement).value).toBe('hard')
+    expect((screen.getByLabelText('Duration minutes') as HTMLSelectElement).value).toBe('45')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start interview' }))
+    await waitFor(() => expect(posts()).toHaveLength(1))
+    expect(posts()[0]?.body).toMatchObject({
+      roundType: 'dsa',
+      config: { difficulty: 'hard', durationMinutes: 45, hintPolicy: 'strict_none' },
+    })
+
+    // Touching a field makes the setup custom again, so the preset name stops describing it.
+    fireEvent.change(screen.getByLabelText('Difficulty'), { target: { value: 'easy' } })
+    expect((screen.getByLabelText('Preset') as HTMLSelectElement).value).toBe('')
+  })
+
+  it('does not offer a preset for a round the server does not have', async () => {
+    renderHome()
+    await screen.findByRole('form', { name: 'Start an interview' })
+    const options = within(screen.getByLabelText('Preset')).getAllByRole('option')
+    expect(options.map((o) => o.textContent)).toEqual(['Custom', 'FAANG-style 45-min DSA'])
+  })
+
   it("switches round type, drops the edits and shows that round's options", async () => {
     renderHome()
     await screen.findByRole('form', { name: 'Start an interview' })

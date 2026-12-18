@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "rootDir": ".."
+  },
+  "include": [
+    "./**/*.ts",
+    "../backend/src/**/*.ts",
+    "../backend/config/**/*.ts",
+    "../shared/src/**/*.ts"
+  ]
+}

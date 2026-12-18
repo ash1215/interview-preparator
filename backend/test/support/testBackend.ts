@@ -76,6 +76,8 @@ export interface TestBackendOptions {
   runners?: CodeRunnerRegistry
   /** Voice providers. Defaults to fakes (no models); `null` leaves voice unset. */
   voice?: VoiceServices | null
+  /** Built frontend to serve from the backend port (IP_FRONTEND_DIST). */
+  frontendDist?: string
   /** Replaces the silent logger, to assert on what the server writes to its log. */
   log?: ReturnType<typeof createLogger>
 }
@@ -100,6 +102,7 @@ export async function startTestBackend(options: TestBackendOptions = {}): Promis
       IP_STT_PORT: String(sttPort),
       IP_TTS_PORT: String(ttsPort),
       LOG_LEVEL: 'silent',
+      ...(options.frontendDist ? { IP_FRONTEND_DIST: options.frontendDist } : {}),
     },
     envFile: false,
   })

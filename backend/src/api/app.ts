@@ -9,6 +9,7 @@ import { interviewRoutes } from './routes/interviews'
 import { roundRoutes } from './routes/rounds'
 import { settingsRoutes } from './routes/settings'
 import { hostGuard } from '../security/originPolicy'
+import { mountFrontend } from './frontendStatic'
 
 export const JSON_BODY_LIMIT = '256kb'
 
@@ -28,6 +29,7 @@ export function createApp(deps: ApiDeps): express.Express {
   api.use(executionRoutes(deps))
   api.use(settingsRoutes(deps))
   app.use('/api/v1', api)
+  if (deps.config.frontendDist) mountFrontend(app, deps.config.frontendDist)
 
   app.use(notFoundHandler)
   app.use(errorHandler(deps.log))

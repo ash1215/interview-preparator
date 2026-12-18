@@ -15,13 +15,22 @@
   "scripts": {
     "dev": "concurrently -k -n backend,frontend -c blue,green \"npm run dev -w @ip/backend\" \"npm run dev -w @ip/frontend\"",
     "build": "npm run build --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p e2e/tsconfig.json",
+    "test": "npm test --workspaces --if-present && npm run test:scripts",
+    "test:scripts": "node --test scripts/setup.test.mjs desktop/lib/ports.test.mjs",
+    "e2e": "playwright test -c e2e/playwright.config.ts",
+    "setup": "node scripts/setup.mjs",
+    "e2e:install": "playwright install chromium",
     "lint": "eslint . && prettier --check .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "desktop:install": "npm install --prefix desktop --no-audit --no-fund && node desktop/node_modules/electron/install.js",
+    "desktop": "npm run build -w @ip/frontend && npm start --prefix desktop",
+    "desktop:build": "npm run build -w @ip/frontend && node desktop/scripts/write-repo-root.mjs && npm run pack --prefix desktop",
+    "e2e:desktop": "playwright test -c e2e/desktop.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",
+    "@playwright/test": "^1.66.1",
     "concurrently": "^9.0.0",
     "eslint": "^9.0.0",
     "prettier": "^3.0.0",

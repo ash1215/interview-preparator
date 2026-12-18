@@ -1,0 +1,43 @@
+{
+  "name": "interview-preparator-desktop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Desktop launcher for Interview Preparator: a native window around the local app, with a ports screen before the first start.",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test lib/",
+    "pack": "electron-builder --mac --dir --publish never && codesign --force --deep --sign - \"dist/mac-arm64/Interview Preparator.app\""
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "local.interview-preparator.desktop",
+    "productName": "Interview Preparator",
+    "asar": false,
+    "npmRebuild": false,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.mjs",
+      "preload.cjs",
+      "renderer/**/*",
+      "lib/*.mjs",
+      "!lib/*.test.mjs",
+      "repo-root.json",
+      "package.json"
+    ],
+    "mac": {
+      "target": "dir",
+      "category": "public.app-category.developer-tools",
+      "identity": null,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Interview Preparator listens to you during voice interviews."
+      }
+    }
+  }
+}

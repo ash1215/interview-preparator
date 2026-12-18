@@ -51,6 +51,9 @@ const EnvSchema = z
     IP_TTS_MODEL_DIR: z.string().min(1).optional(),
     IP_VAD_MODEL_PATH: z.string().min(1).optional(),
     IP_STT_PROMPT: z.string().max(2000).optional(),
+    // A built frontend (frontend/dist). When set, the backend also serves the UI on its own port,
+    // which is how the desktop app runs. Unset in development: Vite serves the UI instead.
+    IP_FRONTEND_DIST: z.string().min(1).optional(),
     IP_CLAUDE_BIN: z.string().min(1).default('claude'),
     IP_CURSOR_AGENT_BIN: z.string().min(1).default('cursor-agent'),
     // `local` runs candidate code in a child process of the backend: weaker isolation, opt-in only.
@@ -105,6 +108,8 @@ export interface Config {
   ttsModelDir: string
   /** Silero VAD model file (ONNX). */
   vadModelPath: string
+  /** Folder of the built frontend to serve from the backend port; `undefined` = API only. */
+  frontendDist: string | undefined
   /** Vocabulary prompt for STT. `undefined` when disabled with `IP_STT_PROMPT=off`. */
   sttPrompt: string | undefined
   logLevel: z.infer<typeof EnvSchema>['LOG_LEVEL']
@@ -207,6 +212,7 @@ export function loadConfig(options: LoadConfigOptions = {}): Config {
     vadModelPath: env.IP_VAD_MODEL_PATH
       ? path.resolve(expandHome(env.IP_VAD_MODEL_PATH))
       : path.join(dataDir, 'models', 'silero_vad.onnx'),
+    frontendDist: env.IP_FRONTEND_DIST ? path.resolve(expandHome(env.IP_FRONTEND_DIST)) : undefined,
     sttPrompt: env.IP_STT_PROMPT === 'off' ? undefined : (env.IP_STT_PROMPT ?? DEFAULT_STT_PROMPT),
     logLevel: env.LOG_LEVEL,
   }
