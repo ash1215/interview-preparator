@@ -489,7 +489,8 @@ describe('the round and the clock', () => {
 
     clock.advance(60_000)
     await client.kill()
-    await waitFor(() => scheduler.pending === 0)
+    // The phase tick stops; the idle-reap timer (PLAN P11.3) is the only one left.
+    await waitFor(() => !scheduler.delays.includes(PHASE_TICK_MS))
     expect(t.repos.interviews.getById(id)).toMatchObject({
       elapsedActiveMs: 60_000,
       lastResumedAt: null,

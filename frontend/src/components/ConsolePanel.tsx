@@ -114,7 +114,7 @@ export function ConsolePanel(props: ConsolePanelProps) {
         </span>
       </div>
 
-      <div className="console__body" role="tabpanel">
+      <div className="console__body" role="tabpanel" tabIndex={0}>
         {runError && <p role="alert">{runError}</p>}
 
         {tab === 'input' && (

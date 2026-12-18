@@ -7,7 +7,7 @@ export function PhaseBadge() {
   const nudge = useSessionStore((s) => s.nudge)
   if (!phase) return null
   return (
-    <span className="phase" aria-label="Current phase">
+    <span className="phase" role="status" aria-label="Current phase">
       <span className="phase__name">{humanizeKey(phase)}</span>
       {nudge && <span className="phase__nudge">{nudge}</span>}
     </span>

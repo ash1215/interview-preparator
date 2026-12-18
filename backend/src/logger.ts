@@ -26,7 +26,22 @@ export const REDACT_PATHS = [
   '*.whiteboardPngBase64',
   '*.whiteboardImageBase64',
   '*.base64Data',
+  // Candidate code, prompts and speech are private to the interview (PLAN P11.6): a careless
+  // `log.info({ patch })` or `log.info({ userPrompt })` must not put them in a log file.
+  'patch.files.*.content',
   '*.patch.files.*.content',
+  'files.*.content',
+  '*.files.*.content',
+  'prompt',
+  'userPrompt',
+  'systemPrompt',
+  '*.prompt',
+  '*.userPrompt',
+  '*.systemPrompt',
+  'transcript',
+  '*.transcript',
+  'contentText',
+  '*.contentText',
 ] as const
 
 export function createLogger(level: LogLevel, destination?: DestinationStream): Logger {

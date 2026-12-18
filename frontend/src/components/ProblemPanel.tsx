@@ -12,7 +12,7 @@ export type ProblemView =
 /** The statement the candidate works from. The interviewer's notes never reach the browser. */
 export function ProblemPanel({ view }: { view: ProblemView }) {
   return (
-    <section className="problem" aria-label="Problem">
+    <section className="problem" aria-label="Problem" tabIndex={0}>
       {view.kind === 'loading' && <p className="muted">Loading the problem…</p>}
       {view.kind === 'error' && <p role="alert">Could not load the problem: {view.message}</p>}
       {view.kind === 'none' && (

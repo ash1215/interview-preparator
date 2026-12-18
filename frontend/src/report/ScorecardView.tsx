@@ -63,6 +63,7 @@ export function ScorecardView({
         </div>
         <div
           className="scorecard__score"
+          role="img"
           aria-label={`Overall score ${scorecard.overallScore} out of 100`}
         >
           <strong>{scorecard.overallScore}</strong>
@@ -116,7 +117,12 @@ export function ScorecardView({
                   <p>{item.detail}</p>
                   {item.evidence && <EvidenceList evidence={[item.evidence]} onJump={onJump} />}
                   {item.suggestedRewrite && (
-                    <pre className="code-block" aria-label="Suggested rewrite">
+                    <pre
+                      className="code-block"
+                      role="group"
+                      tabIndex={0}
+                      aria-label="Suggested rewrite"
+                    >
                       {item.suggestedRewrite}
                     </pre>
                   )}

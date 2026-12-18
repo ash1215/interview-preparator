@@ -55,7 +55,7 @@ export function WorkspacePlaceholder() {
           <h3>
             <code>{activePath}</code>
           </h3>
-          <pre className="code" aria-label={`Contents of ${activePath}`}>
+          <pre className="code" role="group" tabIndex={0} aria-label={`Contents of ${activePath}`}>
             {active?.content || '(empty)'}
           </pre>
         </div>

@@ -44,7 +44,11 @@ function DraftBubble() {
     >
       <header className="bubble__role">Interviewer</header>
       {draft.text === '' ? (
-        <p className="bubble__text bubble__typing" aria-label="The interviewer is typing">
+        <p
+          className="bubble__text bubble__typing"
+          role="status"
+          aria-label="The interviewer is typing"
+        >
           …
         </p>
       ) : (
@@ -85,6 +89,7 @@ function History() {
       ref={logRef}
       className="chat__log"
       role="log"
+      tabIndex={0}
       aria-label="Conversation"
       aria-live="polite"
       onScroll={(e) => {

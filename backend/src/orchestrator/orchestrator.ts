@@ -37,6 +37,12 @@ export interface VoiceServices {
   sttPrompt?: string
 }
 
+/**
+ * An interview with no open tab is unloaded after this long (PLAN P11.3). Its clock already stopped
+ * when the last tab left and its state is in the database, so the next connection rebuilds it.
+ */
+export const IDLE_REAP_MS = 30 * 60_000
+
 export interface OrchestratorDeps {
   repos: Repositories
   interviewFs: InterviewFs
@@ -51,6 +57,8 @@ export interface OrchestratorDeps {
   log: Logger
   now?: () => number
   scheduler?: Scheduler
+  /** Idle time before an interview with no open tab is unloaded. Defaults to `IDLE_REAP_MS`. */
+  idleReapMs?: number
 }
 
 export interface Orchestrator {
@@ -62,6 +70,8 @@ export interface Orchestrator {
   /** A tab connected: counts toward the clock, and the interviewer opens if nothing was said yet. */
   connected(ctx: ClientContext, connections: number): Promise<void>
   disconnected(interviewId: string, connections: number): void
+  /** Whether the interview is loaded in memory (its coordinator exists). For tests and diagnostics. */
+  isLoaded(interviewId: string): boolean
   activeStream(interviewId: string): { turnId: string; text: string } | undefined
   /** The live workspace as it may be shown to the browser. */
   workspaceForClient(interviewId: string): WorkspaceState
@@ -88,6 +98,50 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   const scheduler = deps.scheduler ?? realScheduler
   const coordinators = new Map<string, InterviewCoordinator>()
   const voices = new Map<string, VoiceController>()
+  const reapTimers = new Map<string, unknown>()
+  const idleReapMs = deps.idleReapMs ?? IDLE_REAP_MS
+
+  function cancelReap(interviewId: string): void {
+    const handle = reapTimers.get(interviewId)
+    if (handle === undefined) return
+    scheduler.clear(handle)
+    reapTimers.delete(interviewId)
+  }
+
+  function armReap(interviewId: string): void {
+    cancelReap(interviewId)
+    reapTimers.set(
+      interviewId,
+      scheduler.set(() => {
+        reapTimers.delete(interviewId)
+        void reapIdle(interviewId)
+      }, idleReapMs),
+    )
+  }
+
+  /**
+   * Unloads an interview that nobody has had open for `idleReapMs`. The workspace cache is kept on
+   * purpose: it can hold editor state that was never flushed to a snapshot.
+   */
+  async function reapIdle(interviewId: string): Promise<void> {
+    const coordinator = coordinators.get(interviewId)
+    if (!coordinator) return
+    // A turn still running with no tab open: wait for it to finish, then look again.
+    if (coordinator.isBusy()) {
+      armReap(interviewId)
+      return
+    }
+    coordinators.delete(interviewId)
+    voices.get(interviewId)?.dispose()
+    voices.delete(interviewId)
+    flush.cancel(interviewId)
+    try {
+      await coordinator.shutdown()
+      log.info({ interviewId }, 'idle interview unloaded')
+    } catch (err) {
+      log.warn({ err, interviewId }, 'unloading an idle interview failed')
+    }
+  }
 
   const workspaces = new LiveWorkspaceCache({
     repos,
@@ -119,7 +173,11 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   /** Asks the open tabs to flush their editor and whiteboard state, bounded by the flush deadline. */
   async function flushWorkspace(interviewId: string): Promise<VoiceFlushResult> {
     const started = now()
-    const needWhiteboardPng = workspaces.get(interviewId).whiteboardSceneVersion !== null
+    // Always ask for the picture. The scene version the server knows here can be stale: the board drawn
+    // since the last sync arrives in this flush's own patch, so a board drawn just before speaking was
+    // invisible to the check and the AI got the text description without the picture. The client draws
+    // nothing when there is no board.
+    const needWhiteboardPng = true
     const result = await flush.request(
       interviewId,
       (message) => deps.broadcast(interviewId, message),
@@ -309,6 +367,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     },
 
     async connected(ctx, connections) {
+      cancelReap(ctx.interviewId)
       const coordinator = coordinatorFor(ctx)
       if (!coordinator) return
       coordinator.setConnections(connections)
@@ -316,8 +375,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     },
 
     disconnected(interviewId, connections) {
-      coordinators.get(interviewId)?.setConnections(connections)
+      const coordinator = coordinators.get(interviewId)
+      if (!coordinator) return
+      coordinator.setConnections(connections)
+      if (connections === 0) armReap(interviewId)
     },
+
+    isLoaded: (interviewId) => coordinators.has(interviewId),
 
     activeStream: (interviewId) => coordinators.get(interviewId)?.activeStream(),
 
@@ -328,6 +392,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     whenEvaluated: (interviewId) => finisher.whenIdle(interviewId),
 
     async dispose(interviewId) {
+      cancelReap(interviewId)
       await finisher.cancel(interviewId)
       const coordinator = coordinators.get(interviewId)
       coordinators.delete(interviewId)
@@ -352,6 +417,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     },
 
     async closeAll() {
+      for (const interviewId of [...reapTimers.keys()]) cancelReap(interviewId)
       await finisher.cancel()
       const all = [...coordinators.values()]
       coordinators.clear()

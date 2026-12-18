@@ -150,7 +150,12 @@ export function WorkspaceViewer({
               </button>
             ))}
           </div>
-          <pre className="code-view" aria-label={current ? `Code of ${current}` : 'Code'}>
+          <pre
+            className="code-view"
+            role="group"
+            tabIndex={0}
+            aria-label={current ? `Code of ${current}` : 'Code'}
+          >
             {lines.map((line, i) => (
               <span
                 key={i}

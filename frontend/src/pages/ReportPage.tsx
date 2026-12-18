@@ -32,7 +32,12 @@ export function ReportPage({ interviewId, pollMs }: { interviewId: string; pollM
 
   function jump(next: ReplayTarget): void {
     setTarget(next)
-    replayRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+    // Someone who asked their system for less motion gets an instant jump, not a glide.
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+    replayRef.current?.scrollIntoView?.({
+      behavior: reduceMotion ? 'auto' : 'smooth',
+      block: 'start',
+    })
   }
 
   if (detail.isPending) {

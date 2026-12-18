@@ -86,7 +86,10 @@ export function InterviewPage({
   const hasEditor = isDsa || isLld || isHld
 
   return (
-    <div className="interview">
+    <main className="interview">
+      <h1 className="visually-hidden">
+        {interview ? `${roundLabel(interview.roundType)} interview` : 'Interview'}
+      </h1>
       <TopBar />
       <PanelGroup
         direction="horizontal"
@@ -135,6 +138,6 @@ export function InterviewPage({
           <InterviewChatPanel controls={session} />
         </Panel>
       </PanelGroup>
-    </div>
+    </main>
   )
 }

@@ -63,13 +63,31 @@ function autocompleteOptions(
   }
 }
 
-const themeName = (theme: 'light' | 'dark'): string => (theme === 'dark' ? 'vs-dark' : 'vs')
+// Monaco's own dark theme draws comments at 4.2:1 against the editor background, under the 4.5:1
+// WCAG AA minimum (found by an axe scan in a real browser). Same theme, lighter comments (about
+// 6:1). The light theme already passes.
+const DARK_THEME = 'interview-dark'
+let themesDefined = false
+
+function defineThemes(): void {
+  if (themesDefined) return
+  themesDefined = true
+  monaco.editor.defineTheme(DARK_THEME, {
+    base: 'vs-dark',
+    inherit: true,
+    rules: [{ token: 'comment', foreground: '7DAA6B' }],
+    colors: {},
+  })
+}
+
+const themeName = (theme: 'light' | 'dark'): string => (theme === 'dark' ? DARK_THEME : 'vs')
 
 export const createMonacoEditor: CodeEditorFactory = async (
   container: HTMLElement,
   options: CodeEditorOptions,
 ): Promise<CodeEditor> => {
   configureWorkers()
+  defineThemes()
   const models = new Map<string, monaco.editor.ITextModel>()
   const listeners = new Set<(kind: 'edit' | 'cursor') => void>()
   const notify = (kind: 'edit' | 'cursor'): void => {

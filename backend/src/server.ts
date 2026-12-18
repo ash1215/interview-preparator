@@ -7,6 +7,7 @@ import { createRepositories } from './db/repositories'
 import { seedHldProblemBank } from './rounds/hldProblemBank'
 import { seedLldProblemBank } from './rounds/lldProblemBank'
 import { seedProblemBank } from './rounds/problemBank'
+import { isPortListening } from './util/portProbe'
 
 const config = getConfig()
 const log = createLogger(config.logLevel)
@@ -31,18 +32,27 @@ seedLldProblemBank(createRepositories({ db: database.db }), config.lldProblemsDi
 seedHldProblemBank(createRepositories({ db: database.db }), config.hldProblemsDir, log)
 const backend = createBackend({ config, database, log })
 
+/** Names the variable so the user knows exactly what to change in .env, then exits. */
+function exitPortInUse(): never {
+  log.fatal(
+    { port: config.backendPort },
+    `Port ${config.backendPort} is already in use. Set IP_BACKEND_PORT in .env (or the shell) to a free port and restart.`,
+  )
+  process.exit(1)
+}
+
 backend.server.on('error', (err: NodeJS.ErrnoException) => {
-  if (err.code === 'EADDRINUSE') {
-    // Name the variable so the user knows exactly what to change in .env.
-    log.fatal(
-      { port: config.backendPort },
-      `Port ${config.backendPort} is already in use. Set IP_BACKEND_PORT in .env (or the shell) to a free port and restart.`,
-    )
-    process.exit(1)
-  }
+  if (err.code === 'EADDRINUSE') exitPortInUse()
   log.fatal({ err }, 'backend server error')
   process.exit(1)
 })
+
+// `listen` reports EADDRINUSE only when the new bind collides exactly. Another process on the
+// wildcard address (claude-workbench listens on `*:3001`) would not collide on macOS, and we would
+// shadow it. Ask the port first.
+const probeHost =
+  config.bindHost === '0.0.0.0' || config.bindHost === '::' ? '127.0.0.1' : config.bindHost
+if (await isPortListening(config.backendPort, probeHost)) exitPortInUse()
 
 backend.server.listen(config.backendPort, config.bindHost, () => {
   log.info({ url: config.backendOrigin }, 'backend listening')

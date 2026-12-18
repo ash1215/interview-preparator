@@ -49,6 +49,8 @@ Voice needs three local models and a speech-to-text server. Nothing is fetched a
 
 Without the speech-to-text server, typing still works. Voice reports that speech recognition is unavailable.
 
+In push-to-talk mode, hold **Alt+Shift+M** to talk from anywhere on the page (the editor and the whiteboard included), and release to send.
+
 ### Optional: running DSA and LLD code
 
 Candidate code runs in a Piston sandbox, which needs Docker. Without it, the Run button fails in the DSA and LLD rounds. Follow [`docker/piston/README.md`](docker/piston/README.md). It builds the language packages (about 600 MB of downloads), starts the containers, and installs the runtimes.
@@ -61,3 +63,9 @@ colima start --vm-type vz --vz-rosetta
 ```
 
 To run candidate code directly on the host instead, set `IP_CODE_RUNNER=local`. That path is not isolated: the code runs with your own permissions.
+
+With Piston running, the sandbox-abuse tests (fork bomb, memory bomb, endless output, no network, no host files) can be run against it:
+
+```sh
+IP_TEST_PISTON_URL=http://127.0.0.1:5003 npm test -w @ip/backend -- sandboxAbuse
+```

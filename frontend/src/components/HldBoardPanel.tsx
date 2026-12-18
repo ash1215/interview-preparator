@@ -180,6 +180,7 @@ export function HldBoardPanel(props: HldBoardPanelProps) {
       <div
         className="hld-ide__board"
         ref={containerRef}
+        role="region"
         aria-label="Whiteboard"
         hidden={tab !== BOARD_TAB}
       />

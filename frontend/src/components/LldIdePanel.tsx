@@ -372,7 +372,8 @@ export function LldIdePanel(props: LldIdePanelProps) {
   return (
     <section className="ide lld-ide" aria-label="Code editor">
       <div className="ide__toolbar">
-        <span className="badge" aria-label="Language">
+        <span className="badge">
+          <span className="visually-hidden">Language: </span>
           {language}
         </span>
         {facade && (
@@ -560,11 +561,12 @@ export function LldIdePanel(props: LldIdePanelProps) {
               <div
                 className="ide__editor"
                 ref={containerRef}
+                role="region"
                 aria-label="Code"
                 hidden={stage !== 'code'}
               />
               {stage === 'uml' && (
-                <div className="uml" aria-label="UML diagram">
+                <div className="uml" role="region" aria-label="UML diagram">
                   <div className="uml__source">
                     <div className="uml__bar">
                       <span className="muted">
@@ -596,7 +598,12 @@ export function LldIdePanel(props: LldIdePanelProps) {
                       aria-label="Mermaid diagram"
                     />
                   </div>
-                  <div className="uml__preview" aria-label="Diagram preview" aria-live="polite">
+                  <div
+                    className="uml__preview"
+                    role="region"
+                    aria-label="Diagram preview"
+                    aria-live="polite"
+                  >
                     {preview.kind === 'empty' && (
                       <p className="muted">The drawing appears here as you type.</p>
                     )}

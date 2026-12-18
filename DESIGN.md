@@ -956,6 +956,14 @@ export interface CodeRunner {
    - **Spike 5 result:** `cursor-agent -p --mode ask` reads `.context/whiteboard-latest.png` and answers from the image content, so the HLD turn can rely on the snapshot at `.context/whiteboard-latest.png` in the workspace. Keep the topology-text fallback for CLI versions where this breaks.
    - **Spike 2 result:** in-process Kokoro-82M `q8` on CPU gives time-to-first-audio about 1.1 s and real-time factor about 0.40 (Node 26). Transformers.js's own Hugging Face download stalled on this network, so the model directory must be provisioned locally (`env.localModelPath`, `env.allowRemoteModels=false`). The `KokoroOnnxTts` setup step should do this and fail with a clear message if the files are missing.
 
+**As built (Phase 10, supersedes the defaults above where they differ):**
+- **STT:** `whisper.cpp` server with `ggml-base.en` (`POST {IP_STT_URL}/inference`, batch per utterance). Moonshine is not wired. The default prompt is a generic CS glossary; `IP_STT_PROMPT=off` disables it.
+- **TTS:** `kokoro-js` runs in a worker thread (`kokoroWorker.ts`, main side `kokoroWorkerTts.ts`), one sentence per request, cancellable. Synthesis on the main thread stalled mic and VAD for the whole sentence (barge-in took ~4.5 s). `IP_TTS_MODEL_DIR` points at the local model; `IP_TTS_URL` is unused.
+- **VAD:** Silero v5 ONNX (`IP_VAD_MODEL_PATH`), 512-sample windows. `onnxruntime-node` is pinned to 1.21.0.
+- **Provisioning:** `scripts/setup-voice.sh [--check]` downloads Kokoro, Silero, and `ggml-base.en` into `~/.interview-preparator/models`. It needs no sudo.
+- **Shutdown:** `server.ts` sets `process.exitCode` rather than calling `process.exit()`. With ONNX loaded, an explicit exit aborts in native teardown.
+- **Gate:** passed with two accepted deviations: reply audio starts about 4.3 s after release (target 2.2 s, limited by the CLI's first token), and barge-in stops audio about 420 ms after onset (target 100 ms, because the echo guard needs 5 windows).
+
 ---
 
 ## 10. Frontend State Isolation & UI Component Architecture
@@ -1038,7 +1046,7 @@ flowchart LR
 | **Local STT / TTS Engine Failure** | Timeout or error in `SttProvider` / `TtsProvider` | Chat text stream continues uninterrupted! Voice degrades gracefully to Browser `SpeechRecognition` / `speechSynthesis` or Text-Only mode with non-blocking banner. |
 | **Path Traversal in Multi-File LLD** | Candidate creates/renames file like `../../etc/passwd` | `WorkspacePatchSchema` strictly validates relative POSIX paths (`^[a-zA-Z0-9_./-]+$`, rejects `..`, leading `/`, null bytes, max `30` files, max `256 KB` per file) and verifies `path.resolve(workspaceRoot, relPath).startsWith(workspaceRoot + path.sep)`. |
 | **Localhost WebSocket Cross-Site Hijacking (CSWSH) and DNS rebinding** | Malicious webpage opens `ws://localhost:<IP_BACKEND_PORT>/ws`, or a rebound domain reaches the REST API | `wsHub.ts` validates `req.headers.origin` on HTTP `upgrade` against `config.allowedOrigins`; the REST app and the upgrade both check `Host` against the same origins (`security/originPolicy.ts`), which is **derived from the same `.env` ports** (`http://localhost:${IP_FRONTEND_PORT}`, `http://127.0.0.1:${IP_FRONTEND_PORT}`, plus the backend's own origin), rejecting foreign origins with `403 Forbidden`. Because it is derived, changing a port in `.env` can never leave a stale hard-coded origin behind. |
-| **Port Already In Use** (e.g. `claude-workbench` or a second instance running) | `EADDRINUSE` from `server.listen`, or Vite `strictPort` failure | Process exits immediately (non-zero) with an actionable message naming the env var (`Port 5001 (IP_BACKEND_PORT) is already in use — edit .env or stop the other process`). Never silently falls back to a random/next port, which would desync the Vite proxy target and CORS/WS origin allow-list. |
+| **Port Already In Use** (e.g. `claude-workbench` or a second instance running) | `EADDRINUSE` from `server.listen`, or Vite `strictPort` failure | Process exits immediately (non-zero) with an actionable message naming the env var (`Port 5001 (IP_BACKEND_PORT) is already in use — edit .env or stop the other process`). Never silently falls back to a random/next port, which would desync the Vite proxy target and CORS/WS origin allow-list. **`EADDRINUSE` alone is not enough:** on macOS a bind to `127.0.0.1` succeeds next to a process that holds the wildcard address (`claude-workbench` listens on `*:3001`), so `server.ts` first connects to the port (`util/portProbe.ts`) and exits the same way if anything answers. |
 
 ---
 

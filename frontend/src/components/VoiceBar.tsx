@@ -1,11 +1,12 @@
 // The voice controls above the composer (PLAN P10.15, P10.16): turn voice on, push to talk or
 // hands-free, stop the reply, the live transcript, the VAD state, settings, and a latency pill.
-import { useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { TurnDto, TurnMetrics } from '@ip/shared'
 import { useChatStreamStore } from '../stores/chatStreamStore'
 import { useVoiceStore, type VadState } from '../stores/voiceStore'
 import type { VoiceController } from '../voice/voiceController'
 import { browserRecognitionSupported } from '../voice/browserSpeech'
+import { PTT_HOTKEY_ARIA, PTT_HOTKEY_LABEL, attachPttHotkey } from '../voice/pttHotkey'
 import { listMicrophones } from '../voice/micCapture'
 
 /** The silence profiles of DESIGN §9.2: how long a pause may last before the turn ends. */
@@ -205,6 +206,14 @@ export function VoiceBar({ voice, live }: { voice: VoiceController; live: boolea
   const notice = useVoiceStore((s) => s.notice)
   const draft = useChatStreamStore((s) => s.draft !== null)
 
+  // A hold-to-talk key that works from the editor and the whiteboard. It is attached only while
+  // push to talk can start, so a held key never opens the microphone in any other state.
+  const pttAvailable = micStatus === 'on' && config.mode === 'ptt' && live && !draft
+  useEffect(() => {
+    if (!pttAvailable) return
+    return attachPttHotkey(window, voice)
+  }, [pttAvailable, voice])
+
   if (micStatus === 'off' || micStatus === 'error') {
     return (
       <section className="voice" aria-label="Voice">
@@ -295,6 +304,8 @@ export function VoiceBar({ voice, live }: { voice: VoiceController; live: boolea
             type="button"
             className={`button button--small voice__ptt${pttHeld ? ' voice__ptt--held' : ''}`}
             aria-pressed={pttHeld}
+            aria-keyshortcuts={PTT_HOTKEY_ARIA}
+            title={`Hold ${PTT_HOTKEY_LABEL} to talk from anywhere`}
             disabled={!live || draft}
             onPointerDown={pttDown}
             onPointerUp={() => voice.pttUp()}

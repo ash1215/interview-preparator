@@ -6,6 +6,7 @@ import type { RoundBlueprintDto, RuntimeCapabilities } from '@ip/shared'
 import { capabilityIssues } from '../components/CapabilityBanner'
 import { makeInterview, makeSummary } from '../test/fakes'
 import { HomePage } from './HomePage'
+import { axeViolations } from '../test/axe'
 
 const DSA: RoundBlueprintDto = {
   roundType: 'dsa',
@@ -513,5 +514,20 @@ describe('history', () => {
       await waitFor(() => expect(hrefs()).toHaveLength(4))
       expect((screen.getByLabelText('Result') as HTMLSelectElement).value).toBe('')
     })
+  })
+})
+
+describe('accessibility', () => {
+  it('has no automated violations with the form and a history list on screen', async () => {
+    backend.interviews = [
+      makeSummary({ id: 'a1' }),
+      makeSummary({ id: 'b2', roundType: 'lld', status: 'completed' }),
+    ]
+    const { container } = renderHome()
+    await screen.findByRole('form', { name: 'Start an interview' })
+    await waitFor(() =>
+      expect(container.querySelectorAll('a[href^="/interviews/"]').length).toBeGreaterThan(0),
+    )
+    expect(await axeViolations()).toEqual([])
   })
 })

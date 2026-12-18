@@ -6,6 +6,7 @@ import type { InterviewDetailDto, ReplaySnapshotDto } from '@ip/shared'
 import { makeDetail, makeInterview, makeScorecard, makeSnapshot, makeTurn } from '../test/fakes'
 import { evaluationPollInterval } from '../services/queries'
 import { ReportPage } from './ReportPage'
+import { axeViolations } from '../test/axe'
 
 interface Backend {
   detail: InterviewDetailDto
@@ -383,5 +384,31 @@ describe('the replay of a design round', () => {
     fireEvent.error(image)
     expect(screen.queryByAltText('The whiteboard at this point of the interview')).toBeNull()
     expect(screen.getByText(/API Gateway/)).toBeTruthy()
+  })
+})
+
+describe('accessibility', () => {
+  it('has no automated violations on a finished report with its replay', async () => {
+    renderReport()
+    await screen.findByTestId('hire-signal')
+    await screen.findAllByTestId('replay-turn')
+    expect(await axeViolations()).toEqual([])
+  })
+
+  it('has no duplicate landmarks when several improvements carry a rewrite', async () => {
+    backend.detail = makeDetail({
+      turns,
+      evaluation: makeScorecard({
+        improvements: [
+          { title: 'One', detail: 'First.', suggestedRewrite: 'a = 1' },
+          { title: 'Two', detail: 'Second.', suggestedRewrite: 'b = 2' },
+          { title: 'Three', detail: 'Third.', suggestedRewrite: 'c = 3' },
+        ],
+      }),
+    })
+    renderReport()
+    await screen.findByTestId('hire-signal')
+    expect(screen.getAllByLabelText('Suggested rewrite')).toHaveLength(3)
+    expect(await axeViolations()).toEqual([])
   })
 })

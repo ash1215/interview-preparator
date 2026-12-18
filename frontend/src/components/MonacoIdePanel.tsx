@@ -365,7 +365,7 @@ export function MonacoIdePanel(props: MonacoIdePanelProps) {
 
       <PanelGroup direction="vertical" autoSaveId={`ide-layout-${mode}`}>
         <Panel defaultSize={mode === 'dry_run_no_exec' ? 100 : 68} minSize={30}>
-          <div className="ide__editor" ref={containerRef} aria-label="Code" />
+          <div className="ide__editor" ref={containerRef} role="region" aria-label="Code" />
         </Panel>
         {mode !== 'dry_run_no_exec' && (
           <>

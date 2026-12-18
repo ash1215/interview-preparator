@@ -76,6 +76,8 @@ export interface TestBackendOptions {
   runners?: CodeRunnerRegistry
   /** Voice providers. Defaults to fakes (no models); `null` leaves voice unset. */
   voice?: VoiceServices | null
+  /** Replaces the silent logger, to assert on what the server writes to its log. */
+  log?: ReturnType<typeof createLogger>
 }
 
 export async function startTestBackend(options: TestBackendOptions = {}): Promise<TestBackend> {
@@ -119,7 +121,7 @@ export async function startTestBackend(options: TestBackendOptions = {}): Promis
   const backend = createBackend({
     config,
     database,
-    log: createLogger('silent'),
+    log: options.log ?? createLogger('silent'),
     heartbeatMs: options.heartbeatMs,
     capabilities: options.capabilities?.(config) ?? offlineCapabilities(config),
     providers: new AiProviderRegistry().register(claude).register(cursor),

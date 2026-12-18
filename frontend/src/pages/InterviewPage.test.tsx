@@ -18,6 +18,7 @@ import {
 import { createFakeBoards, type FakeBoards } from '../test/fakeBoard'
 import { createFakeEditors, type FakeEditors } from '../test/fakeEditor'
 import { InterviewPage } from './InterviewPage'
+import { axeViolations } from '../test/axe'
 
 let factory: FakeSocketFactory
 let timers: ManualTimers
@@ -768,5 +769,33 @@ describe('a design round', () => {
     const socket = await openDesign()
     await sendChat('Let me think about requirements first')
     expect(chatMessages(socket)[0]).not.toHaveProperty('whiteboardPngBase64')
+  })
+})
+
+describe('accessibility', () => {
+  it('has no automated violations in a coding round with a conversation', async () => {
+    const turns = [
+      makeTurn(0, { role: 'interviewer', contentText: 'Welcome. Here is Two Sum.' }),
+      makeTurn(1, { role: 'candidate', contentText: 'Can the array contain duplicates?' }),
+    ]
+    const { socket } = await openPage({ turns })
+    connect(socket)
+    await screen.findByLabelText('Your message')
+    expect(await screen.findAllByTestId('turn')).toHaveLength(turns.length)
+    expect(await axeViolations()).toEqual([])
+  })
+
+  it('has no automated violations in a design round', async () => {
+    const hldInterview = makeInterview({
+      roundType: 'hld',
+      config: { durationMinutes: 45 } as InterviewDto['config'],
+    })
+    const { socket } = await openPage({ interview: hldInterview })
+    connect(socket, {
+      interview: hldInterview,
+      workspace: makeWorkspace({ files: {}, activeFilePath: null }),
+    })
+    await screen.findByLabelText('Whiteboard')
+    expect(await axeViolations()).toEqual([])
   })
 })
