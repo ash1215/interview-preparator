@@ -105,6 +105,13 @@ test('asks for ports before the first start, rejects bad ones, then runs the app
     await expect(
       ports.getByRole('alert').filter({ hasText: 'already used by something else' }),
     ).toBeVisible()
+
+    // A service field says whether anything answers on its port, before anything is saved.
+    const piston = ports.getByLabel('Code sandbox (Piston)')
+    await piston.fill(String(takenPort!))
+    await expect(ports.getByText('Something is answering on this port.')).toBeVisible()
+    await piston.fill(String(pistonPort!))
+    await expect(ports.getByText('Nothing is listening on this port yet.').first()).toBeVisible()
   } finally {
     await new Promise<void>((r) => blocker.close(() => r()))
   }

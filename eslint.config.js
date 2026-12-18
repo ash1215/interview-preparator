@@ -38,7 +38,12 @@ export default tseslint.config(
     // Renderer script of the ports screen runs in a browser page.
     files: ['desktop/renderer/**/*.js'],
     languageOptions: {
-      globals: { window: 'readonly', document: 'readonly' },
+      globals: {
+        window: 'readonly',
+        document: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+      },
     },
   },
   {

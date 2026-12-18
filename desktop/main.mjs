@@ -276,7 +276,7 @@ function showPortsWindow(notice) {
   }
   const win = new BrowserWindow({
     width: 580,
-    height: 500,
+    height: 600,
     useContentSize: true,
     title: 'Ports and services',
     resizable: false,
@@ -307,7 +307,13 @@ function registerIpc() {
   ipcMain.handle('ports:load', (event) => {
     if (!fromPortsWindow(event)) return null
     return {
-      fields: VISIBLE_PORTS.map(({ key, env, label }) => ({ key, env, label })),
+      fields: VISIBLE_PORTS.map(({ key, env, label, probe }) => ({
+        key,
+        env,
+        label,
+        // Services the app connects to rather than starts: the screen shows whether they answer.
+        isService: !probe,
+      })),
       ports: visiblePorts(state.ports),
       defaults: visiblePorts(state.defaults),
       min: MIN_PORT,
@@ -315,6 +321,13 @@ function registerIpc() {
       notice: state.portsNotice,
       running: state.mainWindow !== null,
     }
+  })
+
+  // Whether something accepts connections on a port. Used for the service fields only.
+  ipcMain.handle('ports:probe', (event, port) => {
+    if (!fromPortsWindow(event)) return null
+    if (!Number.isInteger(port) || port < MIN_PORT || port > MAX_PORT) return null
+    return isPortListening(port, state.host)
   })
 
   ipcMain.handle('ports:start', async (event, input) => {

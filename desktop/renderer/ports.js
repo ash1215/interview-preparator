@@ -10,6 +10,8 @@ const resetBtn = document.getElementById('reset')
 let info
 const inputs = new Map()
 const errorEls = new Map()
+const statusEls = new Map()
+const probeTimers = new Map()
 
 function buildFields() {
   for (const field of info.fields) {
@@ -41,11 +43,47 @@ function buildFields() {
     error.id = `err-${field.key}`
     error.setAttribute('role', 'alert')
 
-    wrap.append(label, row, error)
+    if (field.isService) {
+      const status = document.createElement('p')
+      status.className = 'status'
+      status.id = `status-${field.key}`
+      status.setAttribute('aria-live', 'polite')
+      input.setAttribute(
+        'aria-describedby',
+        `err-${field.key} meta-${field.key} status-${field.key}`,
+      )
+      wrap.append(label, row, status, error)
+      statusEls.set(field.key, status)
+      input.addEventListener('input', () => scheduleProbe(field.key))
+    } else {
+      wrap.append(label, row, error)
+    }
     fieldsEl.append(wrap)
     inputs.set(field.key, input)
     errorEls.set(field.key, error)
   }
+}
+
+/** Says whether anything answers on a service's port, so a wrong number is visible before saving. */
+async function probe(key) {
+  const input = inputs.get(key)
+  const status = statusEls.get(key)
+  const text = input.value.trim()
+  const port = text === '' ? Number.NaN : Number(text)
+  const answering = await window.launcher.probe(port)
+  if (input.value.trim() !== text) return // edited while waiting; a newer probe is on its way
+  status.classList.toggle('status--ok', answering === true)
+  if (answering === null) status.textContent = ''
+  else if (answering) status.textContent = 'Something is answering on this port.'
+  else status.textContent = 'Nothing is listening on this port yet.'
+}
+
+function scheduleProbe(key) {
+  clearTimeout(probeTimers.get(key))
+  probeTimers.set(
+    key,
+    setTimeout(() => probe(key), 300),
+  )
 }
 
 function showErrors(errors) {
@@ -85,6 +123,7 @@ form.addEventListener('submit', async (event) => {
 
 resetBtn.addEventListener('click', () => {
   for (const [key, input] of inputs) input.value = String(info.defaults[key])
+  for (const key of statusEls.keys()) scheduleProbe(key)
   showErrors({})
   formError.textContent = ''
 })
@@ -97,6 +136,7 @@ async function init() {
   noticeEl.textContent = info.notice
   cancelBtn.textContent = info.running ? 'Cancel' : 'Quit'
   setBusy(false)
+  for (const key of statusEls.keys()) probe(key)
   inputs.get(info.fields[0].key).focus()
 }
 

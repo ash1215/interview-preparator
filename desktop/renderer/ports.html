@@ -16,6 +16,11 @@
       <form id="form" novalidate>
         <div id="fields"></div>
         <p class="hint">
+          This app starts only its own server. The code sandbox and speech-to-text are separate
+          programs: their numbers tell the app where to find them, they do not move them. If you
+          change one, start that program on the same port.
+        </p>
+        <p class="hint">
           Saved on this computer and passed to the app as <code>IP_*</code> variables, so they win
           over <code>.env</code>. Ports must be between 1024 and 65535 and different from each
           other.
