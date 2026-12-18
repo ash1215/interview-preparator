@@ -1,0 +1,35 @@
+/* High contrast: black, white and yellow, every pair well above WCAG AAA where it can be. */
+:root[data-theme='high-contrast'] {
+  color-scheme: dark;
+
+  --bg: #000000;
+  --bg-image: none;
+  --bg-size: auto;
+  --surface: #0a0a0a;
+
+  --text: #ffffff;
+  --muted: #d4d4d4;
+  --border: #9a9a9a;
+
+  --accent: #ffd60a;
+  --accent-text: #000000;
+
+  --danger: #ff8a8a;
+  --danger-bg: #330000;
+  --danger-border: #ff8a8a;
+  --danger-text: #ffd6d6;
+
+  --ok: #4ae08a;
+  --ok-bg: #002b12;
+  --ok-border: #4ae08a;
+  --ok-text: #c4ffdb;
+  --caution: #ffd60a;
+
+  --warn-bg: #2b2200;
+  --warn-border: #ffd60a;
+  --info-bg: #001a33;
+  --info-border: #5aaeff;
+
+  --bubble-you: #00264d;
+  --bubble-ai: #1c1c1c;
+}

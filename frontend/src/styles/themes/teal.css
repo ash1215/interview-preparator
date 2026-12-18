@@ -1,0 +1,35 @@
+/* Clean teal: white and teal, in the spirit of hellointerview.com (its teal #299a8d darkened to #227d70 so text on it passes WCAG AA). */
+:root[data-theme='teal'] {
+  color-scheme: light;
+
+  --bg: #ffffff;
+  --bg-image: none;
+  --bg-size: auto;
+  --surface: #f1f7f6;
+
+  --text: #161c24;
+  --muted: #454f5b;
+  --border: #d3dce1;
+
+  --accent: #227d70;
+  --accent-text: #ffffff;
+
+  --danger: #b3261e;
+  --danger-bg: #fbe9e7;
+  --danger-border: #e0a09a;
+  --danger-text: #7a1a14;
+
+  --ok: #1b7f3b;
+  --ok-bg: #e1f4e8;
+  --ok-border: #7cc194;
+  --ok-text: #14502a;
+  --caution: #8f5f00;
+
+  --warn-bg: #fff5d9;
+  --warn-border: #e2bf55;
+  --info-bg: #e4f1ef;
+  --info-border: #8fc7bf;
+
+  --bubble-you: #d7eeea;
+  --bubble-ai: #eef2f4;
+}

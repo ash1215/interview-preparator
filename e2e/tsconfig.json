@@ -2,12 +2,14 @@
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
     "types": ["node"],
-    "rootDir": ".."
+    "rootDir": "..",
+    "lib": ["ES2023", "DOM"]
   },
   "include": [
     "./**/*.ts",
     "../backend/src/**/*.ts",
     "../backend/config/**/*.ts",
-    "../shared/src/**/*.ts"
+    "../shared/src/**/*.ts",
+    "../frontend/src/theme/**/*.ts"
   ]
 }

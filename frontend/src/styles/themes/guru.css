@@ -1,0 +1,35 @@
+/* Refactor red: white, grey and a flat red, in the spirit of refactoring.guru (its red #e74c3c darkened to #c0392b so text on it passes WCAG AA). */
+:root[data-theme='guru'] {
+  color-scheme: light;
+
+  --bg: #ffffff;
+  --bg-image: none;
+  --bg-size: auto;
+  --surface: #f8f9fa;
+
+  --text: #212529;
+  --muted: #5a636b;
+  --border: #dee2e6;
+
+  --accent: #c0392b;
+  --accent-text: #ffffff;
+
+  --danger: #a61e4d;
+  --danger-bg: #fde8ef;
+  --danger-border: #e49ab3;
+  --danger-text: #6b1232;
+
+  --ok: #1e7e45;
+  --ok-bg: #e2f5ea;
+  --ok-border: #7fc79b;
+  --ok-text: #155c33;
+  --caution: #8f5f00;
+
+  --warn-bg: #fff6d6;
+  --warn-border: #e6c14d;
+  --info-bg: #e6f2fb;
+  --info-border: #8cc4ea;
+
+  --bubble-you: #fdebe8;
+  --bubble-ai: #f1f3f5;
+}

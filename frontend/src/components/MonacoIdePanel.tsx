@@ -27,6 +27,7 @@ import type { InterviewSessionControls } from '../hooks/useInterviewSession'
 import type { Api } from '../services/api'
 import { ApiError } from '../services/api'
 import type { TimerApi } from '../services/interviewSocket'
+import { currentScheme, useThemeStore } from '../stores/themeStore'
 import { useWorkspaceStore } from '../stores/workspaceStore'
 import { ConsolePanel } from './ConsolePanel'
 
@@ -45,13 +46,6 @@ function readAutocomplete(): AutocompleteLevel {
   } catch {
     return 'basic'
   }
-}
-
-function preferredTheme(): 'light' | 'dark' {
-  return typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-color-scheme: dark)').matches
-    ? 'dark'
-    : 'light'
 }
 
 const AUTOCOMPLETE_LABELS: Record<AutocompleteLevel, string> = {
@@ -117,9 +111,15 @@ export function MonacoIdePanel(props: MonacoIdePanelProps) {
   const visitedRef = useRef(new Map<SupportedLanguage, FileRef[]>())
   const activePathRef = useRef<string | null>(null)
   const autocompleteRef = useRef(autocomplete)
+  const theme = useThemeStore((state) => state.theme)
   autocompleteRef.current = autocomplete
   const latest = useRef({ props, language })
   latest.current = { props, language }
+
+  // A new theme repaints the open editor; the editor reads the palette from the page's tokens.
+  useEffect(() => {
+    editorRef.current?.setTheme(currentScheme())
+  }, [theme])
 
   useEffect(() => {
     const container = containerRef.current
@@ -131,7 +131,7 @@ export function MonacoIdePanel(props: MonacoIdePanelProps) {
     const members = membersRef.current
     const visited = visitedRef.current
 
-    createEditor(container, { theme: preferredTheme(), autocomplete: autocompleteRef.current })
+    createEditor(container, { theme: currentScheme(), autocomplete: autocompleteRef.current })
       .then((created) => {
         if (cancelled) {
           created.dispose()

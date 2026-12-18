@@ -1,0 +1,36 @@
+/* Light. Also the fallback when no theme is set. */
+:root,
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #f6f7f9;
+  --bg-image: none;
+  --bg-size: auto;
+  --surface: #ffffff;
+
+  --text: #1c2026;
+  --muted: #5d6673;
+  --border: #d9dee5;
+
+  --accent: #2f5fd0;
+  --accent-text: #ffffff;
+
+  --danger: #b3261e;
+  --danger-bg: #fbe3e1;
+  --danger-border: #d98a85;
+  --danger-text: #7a1a14;
+
+  --ok: #1b7f3b;
+  --ok-bg: #dff3e4;
+  --ok-border: #6ab47c;
+  --ok-text: #14502a;
+  --caution: #9a6700;
+
+  --warn-bg: #fff4d6;
+  --warn-border: #e2b93b;
+  --info-bg: #e8f0fe;
+  --info-border: #9db8ee;
+
+  --bubble-you: #e3ecfd;
+  --bubble-ai: #eef0f3;
+}

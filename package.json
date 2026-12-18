@@ -17,7 +17,7 @@
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p e2e/tsconfig.json",
     "test": "npm test --workspaces --if-present && npm run test:scripts",
-    "test:scripts": "node --test scripts/setup.test.mjs desktop/lib/ports.test.mjs",
+    "test:scripts": "node --test scripts/setup.test.mjs desktop/lib/ports.test.mjs desktop/lib/theme.test.mjs",
     "e2e": "playwright test -c e2e/playwright.config.ts",
     "setup": "node scripts/setup.mjs",
     "e2e:install": "playwright install chromium",

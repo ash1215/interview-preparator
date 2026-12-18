@@ -29,6 +29,7 @@ import type { InterviewSessionControls } from '../hooks/useInterviewSession'
 import type { Api } from '../services/api'
 import { ApiError } from '../services/api'
 import type { TimerApi } from '../services/interviewSocket'
+import { currentScheme, useThemeStore } from '../stores/themeStore'
 import { useWorkspaceStore } from '../stores/workspaceStore'
 import { ConsolePanel } from './ConsolePanel'
 import { createLazyMonacoEditor } from './MonacoIdePanel'
@@ -83,13 +84,6 @@ function describeRunError(err: unknown): string {
   return err instanceof Error ? err.message : 'The run failed.'
 }
 
-function preferredTheme(): 'light' | 'dark' {
-  return typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-color-scheme: dark)').matches
-    ? 'dark'
-    : 'light'
-}
-
 export function LldIdePanel(props: LldIdePanelProps) {
   const { interviewId, problem, config, api, canRun } = props
   const createEditor = props.createEditor ?? createLazyMonacoEditor
@@ -121,12 +115,17 @@ export function LldIdePanel(props: LldIdePanelProps) {
   const umlRef = useRef(uml)
   umlRef.current = uml
   const drawCount = useRef(0)
+  const theme = useThemeStore((state) => state.theme)
   const latest = useRef({ props })
   latest.current = { props }
 
   const showFiles = useCallback(() => {
     setFiles([...membersRef.current].map(([path, language]) => ({ path, language })))
   }, [])
+
+  useEffect(() => {
+    editorRef.current?.setTheme(currentScheme())
+  }, [theme])
 
   useEffect(() => {
     const container = containerRef.current
@@ -137,7 +136,7 @@ export function LldIdePanel(props: LldIdePanelProps) {
     let unsubscribe: (() => void) | null = null
     const members = membersRef.current
 
-    createEditor(container, { theme: preferredTheme(), autocomplete: 'basic' })
+    createEditor(container, { theme: currentScheme(), autocomplete: 'basic' })
       .then((created) => {
         if (cancelled) {
           created.dispose()
@@ -309,7 +308,7 @@ export function LldIdePanel(props: LldIdePanelProps) {
     setPreview({ kind: 'drawing' })
     const handle = timers.set(() => {
       drawCount.current += 1
-      void renderMermaid(`uml-${drawCount.current}`, uml, preferredTheme()).then((result) => {
+      void renderMermaid(`uml-${drawCount.current}`, uml, currentScheme()).then((result) => {
         if (cancelled) return
         setPreview(
           result.ok ? { kind: 'svg', svg: result.svg } : { kind: 'error', message: result.error },
@@ -320,7 +319,7 @@ export function LldIdePanel(props: LldIdePanelProps) {
       cancelled = true
       timers.clear(handle)
     }
-  }, [stage, uml, timers, renderMermaid])
+  }, [stage, uml, timers, renderMermaid, theme])
 
   // ── Running ────────────────────────────────────────────────────────────────
 

@@ -1,0 +1,35 @@
+/* Mint: soft pastel green on white. */
+:root[data-theme='mint'] {
+  color-scheme: light;
+
+  --bg: #eefaf4;
+  --bg-image: linear-gradient(135deg, #eefaf4 0%, #e6f7fb 100%);
+  --bg-size: auto;
+  --surface: #ffffff;
+
+  --text: #12332b;
+  --muted: #46665c;
+  --border: #b8dfce;
+
+  --accent: #0b7f62;
+  --accent-text: #ffffff;
+
+  --danger: #b3261e;
+  --danger-bg: #fde7e4;
+  --danger-border: #e19a94;
+  --danger-text: #7a1a14;
+
+  --ok: #17763f;
+  --ok-bg: #d8f5e3;
+  --ok-border: #6cc58f;
+  --ok-text: #0f4d29;
+  --caution: #8a5a00;
+
+  --warn-bg: #fff6d1;
+  --warn-border: #e2c04a;
+  --info-bg: #dcf3f8;
+  --info-border: #8fcfe0;
+
+  --bubble-you: #c9f0de;
+  --bubble-ai: #e3f2eb;
+}

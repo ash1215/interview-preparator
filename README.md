@@ -76,6 +76,12 @@ Move it wherever you like in your own folders. It is a launcher for this checkou
 
 Voice in the desktop app asks for microphone access on first use. That prompt is wired up but not checked on real hardware yet.
 
+## Themes
+
+The theme picker (top right on Home and the report, in the interview top bar) offers **System** (the default; follows macOS light/dark), Light, Dark, High contrast, Midnight, Synthwave, Sunset, Mint, Clean teal, Refactor red and Christmas. The choice is remembered in the browser. The code editor, whiteboard and diagrams follow it. The desktop ports screen follows the macOS setting only.
+
+To add a theme: copy `frontend/src/styles/themes/dark.css` to `<id>.css`, change the selector to `:root[data-theme='<id>']` and the colours, then add one line to `THEMES` in `frontend/src/theme/themes.ts`. `npm test` checks that the file defines every token and that text stays readable (WCAG AA) on every background it is drawn on.
+
 ## Optional: voice
 
 Voice needs three local models and a speech-to-text server. Nothing is fetched at runtime.
@@ -117,7 +123,7 @@ To run candidate code directly on the host instead, set `IP_CODE_RUNNER=local`. 
 
 ```sh
 npm test                 # unit and integration tests for all workspaces
-npm run test:scripts     # tests for the setup script and the desktop launcher's port logic
+npm run test:scripts     # tests for the setup script, the desktop launcher's port logic and its theme sync
 npm run lint             # ESLint and Prettier
 npm run typecheck
 ```

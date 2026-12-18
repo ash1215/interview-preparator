@@ -3,6 +3,7 @@
 // failed, the page offers another try.
 import { useRef, useState } from 'react'
 import { Link } from '../components/Link'
+import { ThemePicker } from '../components/ThemePicker'
 import { formatDateTime, roundLabel } from '../lib/format'
 import { interviewPath } from '../router'
 import { ApiError } from '../services/api'
@@ -14,8 +15,9 @@ import type { ReplayTarget } from '../report/types'
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <main className="page report">
-      <header className="page__header">
+      <header className="page__header page__header--bar">
         <Link to="/">← All interviews</Link>
+        <ThemePicker />
       </header>
       {children}
     </main>

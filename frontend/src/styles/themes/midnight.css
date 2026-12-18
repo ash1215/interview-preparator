@@ -1,0 +1,35 @@
+/* Midnight: deep blue-black with a cyan accent. */
+:root[data-theme='midnight'] {
+  color-scheme: dark;
+
+  --bg: #0b1020;
+  --bg-image: none;
+  --bg-size: auto;
+  --surface: #131a2e;
+
+  --text: #e6ecff;
+  --muted: #9fadcf;
+  --border: #263055;
+
+  --accent: #4cc9f0;
+  --accent-text: #06121f;
+
+  --danger: #ff8fa3;
+  --danger-bg: #3a1522;
+  --danger-border: #93384f;
+  --danger-text: #ffc2cf;
+
+  --ok: #5eeb9b;
+  --ok-bg: #0f2e22;
+  --ok-border: #2c7a58;
+  --ok-text: #a6f3c9;
+  --caution: #f5c451;
+
+  --warn-bg: #2f2a14;
+  --warn-border: #8c7a2a;
+  --info-bg: #14264a;
+  --info-border: #2f4f94;
+
+  --bubble-you: #1b2f63;
+  --bubble-ai: #1a2240;
+}

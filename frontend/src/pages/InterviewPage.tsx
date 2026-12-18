@@ -5,6 +5,7 @@ import { Link } from '../components/Link'
 import { DsaWorkspace, type IdeDeps } from '../components/DsaWorkspace'
 import { HldWorkspace, type BoardDeps } from '../components/HldWorkspace'
 import { LldWorkspace } from '../components/LldWorkspace'
+import { ThemePicker } from '../components/ThemePicker'
 import { WorkspacePlaceholder } from '../components/WorkspacePlaceholder'
 import { roundLabel } from '../lib/format'
 import { useInterviewSession, type SessionDeps } from '../hooks/useInterviewSession'
@@ -28,6 +29,7 @@ function TopBar() {
           </span>
         </span>
       )}
+      <ThemePicker />
     </header>
   )
 }

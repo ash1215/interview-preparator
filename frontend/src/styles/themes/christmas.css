@@ -1,0 +1,37 @@
+/* Christmas: pine green, cranberry and gold, with a faint snowfall. The dots are low-contrast and sit on --bg. */
+:root[data-theme='christmas'] {
+  color-scheme: dark;
+
+  --bg: #0d2b1d;
+  --bg-image:
+    radial-gradient(circle at 18px 18px, rgba(255, 255, 255, 0.07) 2px, transparent 3px),
+    radial-gradient(circle at 48px 42px, rgba(255, 255, 255, 0.05) 1.5px, transparent 2.5px);
+  --bg-size: 60px 60px, 90px 90px;
+  --surface: #123a28;
+
+  --text: #f7f1e3;
+  --muted: #b9d1bf;
+  --border: #2f6e4c;
+
+  --accent: #f4c95d;
+  --accent-text: #10210f;
+
+  --danger: #ff9a92;
+  --danger-bg: #5a1a1f;
+  --danger-border: #d8575f;
+  --danger-text: #ffd5d7;
+
+  --ok: #8be3a1;
+  --ok-bg: #134d2e;
+  --ok-border: #3fa76a;
+  --ok-text: #c3f7d3;
+  --caution: #ffd166;
+
+  --warn-bg: #4a3a12;
+  --warn-border: #c9a227;
+  --info-bg: #17405c;
+  --info-border: #4a95c4;
+
+  --bubble-you: #7a1f2b;
+  --bubble-ai: #174632;
+}

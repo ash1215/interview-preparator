@@ -279,6 +279,7 @@ function showPortsWindow(notice) {
     height: 600,
     useContentSize: true,
     title: 'Ports and services',
+    show: false, // shown once painted, so there is no flash of the wrong colours
     resizable: false,
     minimizable: false,
     maximizable: false,
@@ -292,6 +293,7 @@ function showPortsWindow(notice) {
     },
   })
   win.setMenuBarVisibility(false)
+  win.once('ready-to-show', () => win.show())
   win.on('closed', () => {
     state.portsWindow = null
   })

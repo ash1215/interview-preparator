@@ -5,6 +5,7 @@ import * as monaco from 'monaco-editor'
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker'
 import TypeScriptWorker from 'monaco-editor/language/typescript/ts.worker?worker'
 import type { VirtualFile } from '@ip/shared'
+import { cssColorToHex } from './themeColors'
 import type { AutocompleteLevel, CodeEditor, CodeEditorFactory, CodeEditorOptions } from './types'
 
 let workersConfigured = false
@@ -63,31 +64,55 @@ function autocompleteOptions(
   }
 }
 
-// Monaco's own dark theme draws comments at 4.2:1 against the editor background, under the 4.5:1
-// WCAG AA minimum (found by an axe scan in a real browser). Same theme, lighter comments (about
-// 6:1). The light theme already passes.
-const DARK_THEME = 'interview-dark'
-let themesDefined = false
+// Monaco's colours come from the page's theme tokens, so the editor matches whichever theme is on.
+// Syntax colours use tokens that every theme keeps readable (checked by theme/themes.test.ts):
+// comments are --muted, keywords --accent, strings --ok, numbers --caution, the rest --text.
+const THEME_NAME = 'interview-theme'
 
-function defineThemes(): void {
-  if (themesDefined) return
-  themesDefined = true
-  monaco.editor.defineTheme(DARK_THEME, {
-    base: 'vs-dark',
-    inherit: true,
-    rules: [{ token: 'comment', foreground: '7DAA6B' }],
-    colors: {},
+function defineThemeFromTokens(scheme: 'light' | 'dark'): void {
+  const style = getComputedStyle(document.documentElement)
+  const dark = scheme === 'dark'
+  const read = (token: string, fallback: string): string =>
+    cssColorToHex(style.getPropertyValue(`--${token}`)) ?? fallback
+  const surface = read('surface', dark ? '#1e1e1e' : '#ffffff')
+  const text = read('text', dark ? '#d4d4d4' : '#1c2026')
+  const muted = read('muted', dark ? '#a0a0a0' : '#5d6673')
+  const accent = read('accent', dark ? '#6f98f5' : '#2f5fd0')
+  const ok = read('ok', dark ? '#56d364' : '#1b7f3b')
+  const caution = read('caution', dark ? '#e3b341' : '#9a6700')
+  const line = read('bg', dark ? '#14171c' : '#f6f7f9')
+  const bare = (hex: string): string => hex.slice(1)
+
+  monaco.editor.defineTheme(THEME_NAME, {
+    base: dark ? 'vs-dark' : 'vs',
+    inherit: false,
+    rules: [
+      { token: '', foreground: bare(text) },
+      { token: 'comment', foreground: bare(muted) },
+      { token: 'keyword', foreground: bare(accent) },
+      { token: 'string', foreground: bare(ok) },
+      { token: 'number', foreground: bare(caution) },
+      { token: 'regexp', foreground: bare(ok) },
+    ],
+    colors: {
+      'editor.background': surface,
+      'editor.foreground': text,
+      'editorLineNumber.foreground': muted,
+      'editorLineNumber.activeForeground': text,
+      'editor.lineHighlightBackground': line,
+      'editor.selectionBackground': `${accent}55`,
+      'editorCursor.foreground': accent,
+      'editorWidget.background': surface,
+    },
   })
 }
-
-const themeName = (theme: 'light' | 'dark'): string => (theme === 'dark' ? DARK_THEME : 'vs')
 
 export const createMonacoEditor: CodeEditorFactory = async (
   container: HTMLElement,
   options: CodeEditorOptions,
 ): Promise<CodeEditor> => {
   configureWorkers()
-  defineThemes()
+  defineThemeFromTokens(options.theme)
   const models = new Map<string, monaco.editor.ITextModel>()
   const listeners = new Set<(kind: 'edit' | 'cursor') => void>()
   const notify = (kind: 'edit' | 'cursor'): void => {
@@ -96,7 +121,7 @@ export const createMonacoEditor: CodeEditorFactory = async (
 
   const editor = monaco.editor.create(container, {
     model: null,
-    theme: themeName(options.theme),
+    theme: THEME_NAME,
     automaticLayout: true,
     minimap: { enabled: false },
     fontSize: 14,
@@ -133,7 +158,11 @@ export const createMonacoEditor: CodeEditorFactory = async (
     },
     cursorLine: () => editor.getPosition()?.lineNumber ?? null,
     setAutocomplete: (level) => editor.updateOptions(autocompleteOptions(level)),
-    setTheme: (theme) => monaco.editor.setTheme(themeName(theme)),
+    setTheme(scheme) {
+      // Redefining the active theme repaints the editor with the new palette.
+      defineThemeFromTokens(scheme)
+      monaco.editor.setTheme(THEME_NAME)
+    },
     onActivity(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)

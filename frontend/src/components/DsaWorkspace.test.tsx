@@ -7,6 +7,7 @@ import type { InterviewSessionControls } from '../hooks/useInterviewSession'
 import { ApiError } from '../services/api'
 import { resetInterviewStores } from '../stores'
 import { useSessionStore } from '../stores/sessionStore'
+import { useThemeStore } from '../stores/themeStore'
 import { useWorkspaceStore } from '../stores/workspaceStore'
 import { createFakeEditors, type FakeEditors } from '../test/fakeEditor'
 import { ManualTimers, makeInterview, makeWorkspace } from '../test/fakes'
@@ -191,6 +192,15 @@ describe('the editor', () => {
     expect(synced).toHaveLength(1)
     expect(editors.last.disposed).toBe(true)
     expect(attached[attached.length - 1]).toBeNull()
+  })
+
+  it('starts in the scheme of the current theme and follows a theme change', async () => {
+    act(() => useThemeStore.getState().setChoice('synthwave'))
+    await open()
+    expect(editors.last.options.theme).toBe('dark')
+    act(() => useThemeStore.getState().setChoice('mint'))
+    expect(editors.last.theme).toBe('light')
+    act(() => useThemeStore.getState().setChoice('system'))
   })
 
   it('changes and remembers the autocomplete level', async () => {

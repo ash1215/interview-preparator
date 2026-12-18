@@ -68,43 +68,46 @@ export const createExcalidrawBoard: BoardFactory = async (container, options) =>
   host.style.height = '100%'
   container.appendChild(host)
   const root = createRoot(host)
-  root.render(
-    createElement(mod.Excalidraw, {
-      excalidrawAPI: (instance: ExcalidrawImperativeAPI) => {
-        api = instance
-        resolveReady()
-      },
-      initialData: {
-        elements: initial as never,
-        libraryItems: libraryItems as never,
-        scrollToContent: initial.length > 0,
-        appState: { viewBackgroundColor: '#ffffff' },
-      },
-      theme: options.theme,
-      autoFocus: false,
-      name: 'whiteboard',
-      UIOptions: {
-        canvasActions: {
-          loadScene: false,
-          saveToActiveFile: false,
-          saveAsImage: false,
-          export: false,
-          toggleTheme: false,
+  const renderBoard = (theme: 'light' | 'dark'): void => {
+    root.render(
+      createElement(mod.Excalidraw, {
+        excalidrawAPI: (instance: ExcalidrawImperativeAPI) => {
+          api = instance
+          resolveReady()
         },
-      },
-      onChange: (elements: readonly unknown[]) => {
-        // Excalidraw also reports selection and scrolling. Only a changed drawing counts.
-        const version = mod.getSceneVersion(elements as never)
-        if (lastVersion === null) {
+        initialData: {
+          elements: initial as never,
+          libraryItems: libraryItems as never,
+          scrollToContent: initial.length > 0,
+          appState: { viewBackgroundColor: '#ffffff' },
+        },
+        theme,
+        autoFocus: false,
+        name: 'whiteboard',
+        UIOptions: {
+          canvasActions: {
+            loadScene: false,
+            saveToActiveFile: false,
+            saveAsImage: false,
+            export: false,
+            toggleTheme: false,
+          },
+        },
+        onChange: (elements: readonly unknown[]) => {
+          // Excalidraw also reports selection and scrolling. Only a changed drawing counts.
+          const version = mod.getSceneVersion(elements as never)
+          if (lastVersion === null) {
+            lastVersion = version
+            return
+          }
+          if (version === lastVersion) return
           lastVersion = version
-          return
-        }
-        if (version === lastVersion) return
-        lastVersion = version
-        for (const listener of listeners) listener()
-      },
-    }),
-  )
+          for (const listener of listeners) listener()
+        },
+      }),
+    )
+  }
+  renderBoard(options.theme)
   await ready
 
   const board: Board = {
@@ -126,6 +129,10 @@ export const createExcalidrawBoard: BoardFactory = async (container, options) =>
         },
       })
       return bytesToBase64(new Uint8Array(await blob.arrayBuffer()))
+    },
+    setTheme(theme) {
+      // Same element, new `theme` prop: Excalidraw switches its interface and keeps the drawing.
+      renderBoard(theme)
     },
     onChange(listener) {
       listeners.add(listener)

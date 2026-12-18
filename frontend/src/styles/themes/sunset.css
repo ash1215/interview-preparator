@@ -1,0 +1,35 @@
+/* Sunset: warm orange and pink on dark plum. */
+:root[data-theme='sunset'] {
+  color-scheme: dark;
+
+  --bg: #1f1020;
+  --bg-image: linear-gradient(180deg, #1f1020 0%, #2e1426 55%, #3d1a28 100%);
+  --bg-size: auto;
+  --surface: #2c1730;
+
+  --text: #fff1e6;
+  --muted: #e0b9bb;
+  --border: #5d3050;
+
+  --accent: #ff9a5a;
+  --accent-text: #2a0f0a;
+
+  --danger: #ff8f8f;
+  --danger-bg: #4a1a22;
+  --danger-border: #b4454f;
+  --danger-text: #ffd0d0;
+
+  --ok: #9be58f;
+  --ok-bg: #1c3a24;
+  --ok-border: #4f9c5c;
+  --ok-text: #c8f5c0;
+  --caution: #ffd166;
+
+  --warn-bg: #4a3414;
+  --warn-border: #b98a2a;
+  --info-bg: #3a2250;
+  --info-border: #8a5cc0;
+
+  --bubble-you: #5a2a46;
+  --bubble-ai: #3a2038;
+}

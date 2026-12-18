@@ -5,12 +5,14 @@ export class FakeBoard implements Board {
   elements: Record<string, unknown>[]
   sceneVersion = 1
   disposed = false
+  theme: 'light' | 'dark'
   /** How many pictures were drawn. */
   exports = 0
   private readonly listeners = new Set<() => void>()
 
   constructor(readonly options: BoardOptions) {
     this.elements = options.initialElements ? options.initialElements.map((e) => ({ ...e })) : []
+    this.theme = options.theme
   }
 
   content(): BoardContent {
@@ -21,6 +23,10 @@ export class FakeBoard implements Board {
     if (this.elements.length === 0) return null
     this.exports += 1
     return `PNG-v${this.sceneVersion}`
+  }
+
+  setTheme(theme: 'light' | 'dark'): void {
+    this.theme = theme
   }
 
   onChange(listener: () => void): () => void {

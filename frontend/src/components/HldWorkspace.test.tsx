@@ -12,6 +12,7 @@ import { useWorkspaceStore } from '../stores/workspaceStore'
 import { createFakeBoards, type FakeBoards } from '../test/fakeBoard'
 import { ManualTimers, makeInterview, makeWorkspace } from '../test/fakes'
 import { HldWorkspace } from './HldWorkspace'
+import { useThemeStore } from '../stores/themeStore'
 
 function makeProblem(): ProblemDto {
   return {
@@ -76,6 +77,15 @@ beforeEach(() => {
 })
 
 describe('the workspace', () => {
+  it('draws its own interface in the scheme of the current theme and follows a change', async () => {
+    act(() => useThemeStore.getState().setChoice('christmas'))
+    await open()
+    expect(boards.last.options.theme).toBe('dark')
+    act(() => useThemeStore.getState().setChoice('teal'))
+    expect(boards.last.theme).toBe('light')
+    act(() => useThemeStore.getState().setChoice('system'))
+  })
+
   it('shows the problem beside the whiteboard and the four note tabs', async () => {
     await open()
     expect(await screen.findByText('Design a URL shortener')).toBeTruthy()

@@ -1,6 +1,7 @@
 import { CapabilityBanner } from '../components/CapabilityBanner'
 import { HistoryList } from '../components/HistoryList'
 import { RoundConfigurator } from '../components/RoundConfigurator'
+import { ThemePicker } from '../components/ThemePicker'
 import { interviewPath, navigate } from '../router'
 import { useBlueprints, useCapabilities } from '../services/queries'
 
@@ -10,11 +11,14 @@ export function HomePage() {
 
   return (
     <main className="page">
-      <header className="page__header">
-        <h1>Interview Preparator</h1>
-        <p className="muted">
-          Practise DSA, low-level and high-level design with an AI interviewer.
-        </p>
+      <header className="page__header page__header--bar">
+        <div>
+          <h1>Interview Preparator</h1>
+          <p className="muted">
+            Practise DSA, low-level and high-level design with an AI interviewer.
+          </p>
+        </div>
+        <ThemePicker />
       </header>
 
       <CapabilityBanner />

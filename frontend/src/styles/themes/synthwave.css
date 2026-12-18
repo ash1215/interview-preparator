@@ -1,0 +1,35 @@
+/* Synthwave: neon magenta and cyan on deep purple. The gradient stays close to --bg so text contrast holds. */
+:root[data-theme='synthwave'] {
+  color-scheme: dark;
+
+  --bg: #120a24;
+  --bg-image: linear-gradient(180deg, #120a24 0%, #1b0d38 55%, #2a0f4d 100%);
+  --bg-size: auto;
+  --surface: #1c1038;
+
+  --text: #f5ecff;
+  --muted: #bba8dc;
+  --border: #463074;
+
+  --accent: #ff5fd9;
+  --accent-text: #1a0620;
+
+  --danger: #ff8597;
+  --danger-bg: #3d1230;
+  --danger-border: #a53a6c;
+  --danger-text: #ffc7d3;
+
+  --ok: #5bf5c0;
+  --ok-bg: #0f3a35;
+  --ok-border: #2fae90;
+  --ok-text: #b0fbe4;
+  --caution: #ffd166;
+
+  --warn-bg: #3a2a1a;
+  --warn-border: #a07a2a;
+  --info-bg: #1f1a5c;
+  --info-border: #4f49c4;
+
+  --bubble-you: #3a1a66;
+  --bubble-ai: #261848;
+}

@@ -1,0 +1,35 @@
+/* Dark. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #14171c;
+  --bg-image: none;
+  --bg-size: auto;
+  --surface: #1d2127;
+
+  --text: #e8ebef;
+  --muted: #98a1ad;
+  --border: #323941;
+
+  --accent: #6f98f5;
+  --accent-text: #0e1116;
+
+  --danger: #f2877f;
+  --danger-bg: #3d1a18;
+  --danger-border: #8f3b36;
+  --danger-text: #ffb4ad;
+
+  --ok: #56d364;
+  --ok-bg: #16351f;
+  --ok-border: #2f7a43;
+  --ok-text: #9be3ac;
+  --caution: #e3b341;
+
+  --warn-bg: #3a3118;
+  --warn-border: #8a7424;
+  --info-bg: #1c2a44;
+  --info-border: #34507f;
+
+  --bubble-you: #22345c;
+  --bubble-ai: #272c34;
+}

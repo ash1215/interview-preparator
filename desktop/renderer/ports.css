@@ -1,13 +1,30 @@
 :root {
-  color-scheme: dark;
-  --bg: #14161a;
-  --panel: #1d2026;
-  --line: #343a44;
-  --fg: #e8eaed;
-  --muted: #a3aab5;
-  --accent: #6ea8fe;
-  --error: #ff8a80;
-  --ok: #81c995;
+  /* Same token names and values as the app's Light and Dark themes
+     (frontend/src/styles/themes/); lib/theme.test.mjs keeps them in step. This window has no
+     picker: it follows the system, which is what the app's "System" choice does. */
+  color-scheme: light dark;
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --text: #1c2026;
+  --muted: #5d6673;
+  --border: #d9dee5;
+  --accent: #2f5fd0;
+  --accent-text: #ffffff;
+  --danger: #b3261e;
+  --ok: #1b7f3b;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171c;
+    --surface: #1d2127;
+    --text: #e8ebef;
+    --muted: #98a1ad;
+    --border: #323941;
+    --accent: #6f98f5;
+    --accent-text: #0e1116;
+    --danger: #f2877f;
+    --ok: #56d364;
+  }
 }
 * {
   box-sizing: border-box;
@@ -15,7 +32,7 @@
 body {
   margin: 0;
   background: var(--bg);
-  color: var(--fg);
+  color: var(--text);
   font:
     14px/1.45 -apple-system,
     BlinkMacSystemFont,
@@ -51,13 +68,13 @@ h1 {
   width: 110px;
   padding: 6px 8px;
   border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--fg);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
 }
 .field input[aria-invalid='true'] {
-  border-color: var(--error);
+  border-color: var(--danger);
 }
 .field .meta {
   color: var(--muted);
@@ -67,7 +84,7 @@ h1 {
   margin: 4px 0 0;
 }
 .error {
-  color: var(--error);
+  color: var(--danger);
   margin: 0;
 }
 .field .error:empty {
@@ -78,7 +95,7 @@ h1 {
   font-size: 12px;
 }
 code {
-  background: var(--panel);
+  background: var(--surface);
   padding: 1px 4px;
   border-radius: 4px;
 }
@@ -96,15 +113,15 @@ button {
   border-radius: 6px;
   border: 1px solid var(--accent);
   background: var(--accent);
-  color: #0b1220;
+  color: var(--accent-text);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
 button.secondary {
   background: transparent;
-  color: var(--fg);
-  border-color: var(--line);
+  color: var(--text);
+  border-color: var(--border);
 }
 button:disabled {
   opacity: 0.55;

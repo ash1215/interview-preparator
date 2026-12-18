@@ -13,6 +13,8 @@ export interface Board {
   content(): BoardContent
   /** A PNG of the whole drawing as base64 (no prefix), or `null` when nothing is drawn. */
   exportPng(): Promise<string | null>
+  /** Repaints the board's own interface (not the drawing) in the light or dark scheme. */
+  setTheme(theme: 'light' | 'dark'): void
   /** Called after any change to the drawing. Returns an unsubscribe. */
   onChange(listener: () => void): () => void
   dispose(): void

@@ -1,20 +1,6 @@
 :root {
-  --bg: #f6f7f9;
-  --surface: #ffffff;
-  --text: #1c2026;
-  --muted: #5d6673;
-  --border: #d9dee5;
-  --accent: #2f5fd0;
-  --accent-text: #ffffff;
-  --danger: #b3261e;
-  --ok: #1b7f3b;
-  --caution: #9a6700;
-  --warn-bg: #fff4d6;
-  --warn-border: #e2b93b;
-  --info-bg: #e8f0fe;
-  --info-border: #9db8ee;
-  --bubble-you: #e3ecfd;
-  --bubble-ai: #eef0f3;
+  /* Colours come from the theme files in styles/themes/ (one per theme, loaded by main.tsx).
+     Only shape and type live here; they are the same in every theme. */
   --radius: 8px;
   font-family:
     system-ui,
@@ -22,28 +8,6 @@
     'Segoe UI',
     sans-serif;
   color: var(--text);
-  background: var(--bg);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #14171c;
-    --surface: #1d2127;
-    --text: #e8ebef;
-    --muted: #98a1ad;
-    --border: #323941;
-    --accent: #6f98f5;
-    --accent-text: #0e1116;
-    --danger: #f2877f;
-    --ok: #56d364;
-    --caution: #e3b341;
-    --warn-bg: #3a3118;
-    --warn-border: #8a7424;
-    --info-bg: #1c2a44;
-    --info-border: #34507f;
-    --bubble-you: #22345c;
-    --bubble-ai: #272c34;
-  }
 }
 
 * {
@@ -58,7 +22,11 @@ body,
 }
 
 body {
-  background: var(--bg);
+  background-color: var(--bg);
+  /* A theme may add a gradient or a pattern on top of --bg. Fixed, so it does not scroll or seam. */
+  background-image: var(--bg-image);
+  background-size: var(--bg-size);
+  background-attachment: fixed;
   color: var(--text);
 }
 
@@ -253,6 +221,33 @@ textarea {
 
 .page__header {
   margin-bottom: 1rem;
+}
+
+/* A header with the theme picker at its right end. */
+.page__header--bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.theme-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+  font-size: 0.9rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.theme-picker__select {
+  font: inherit;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
 }
 
 .home {
@@ -883,9 +878,9 @@ textarea {
 }
 
 .signal--good {
-  background: #dff3e4;
-  border-color: #6ab47c;
-  color: #14502a;
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-text);
 }
 
 .signal--mixed {
@@ -895,9 +890,9 @@ textarea {
 }
 
 .signal--bad {
-  background: #fbe3e1;
-  border-color: #d98a85;
-  color: #7a1a14;
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-text);
 }
 
 /* ── Report ───────────────────────────────────────────────────────────────── */
@@ -1428,6 +1423,7 @@ textarea {
   max-width: 100%;
   height: auto;
   border: 1px solid var(--border);
+  /* The board picture is a PNG with a white background in every theme. */
   background: #fff;
 }
 

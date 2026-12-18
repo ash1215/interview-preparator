@@ -4,6 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Interview Preparator</title>
+    <script>
+      // Paint the saved theme before the first frame, so a dark theme does not flash white.
+      // Same key and same "system" rule as src/theme/themes.ts (a test keeps them in step).
+      ;(function () {
+        var theme = 'light'
+        try {
+          var saved = window.localStorage.getItem('ip.theme')
+          var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+          if (saved && saved !== 'system' && /^[a-z0-9-]+$/.test(saved)) theme = saved
+          else theme = dark ? 'dark' : 'light'
+        } catch (e) {}
+        document.documentElement.setAttribute('data-theme', theme)
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

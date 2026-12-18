@@ -20,6 +20,7 @@ import { SYNC_DEBOUNCE_MS } from '../editor/editorSync'
 import { ManualTimers, makeInterview, makeWorkspace } from '../test/fakes'
 import { LldWorkspace } from './LldWorkspace'
 import { UML_RENDER_DEBOUNCE_MS } from './LldIdePanel'
+import { useThemeStore } from '../stores/themeStore'
 
 const JAVA_STARTER = 'public class ParkingLot {\n    // TODO\n}\n'
 
@@ -151,6 +152,15 @@ beforeEach(() => {
 })
 
 describe('the files', () => {
+  it('follows a theme change in the editor', async () => {
+    act(() => useThemeStore.getState().setChoice('high-contrast'))
+    await open()
+    expect(editors.last.options.theme).toBe('dark')
+    act(() => useThemeStore.getState().setChoice('light'))
+    expect(editors.last.theme).toBe('light')
+    act(() => useThemeStore.getState().setChoice('system'))
+  })
+
   it('lists the workspace files and shows the first one', async () => {
     await open({
       files: {

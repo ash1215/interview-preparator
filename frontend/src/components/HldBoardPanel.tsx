@@ -9,6 +9,7 @@ import { EditorSync } from '../editor/editorSync'
 import type { InterviewSessionControls } from '../hooks/useInterviewSession'
 import type { TimerApi } from '../services/interviewSocket'
 import type { Board, BoardFactory } from '../whiteboard/types'
+import { currentScheme, useThemeStore } from '../stores/themeStore'
 
 export interface HldNoteTab {
   /** The key in the workspace's `notes`. */
@@ -51,13 +52,6 @@ export interface HldBoardPanelProps {
   timers?: TimerApi
 }
 
-function preferredTheme(): 'light' | 'dark' {
-  return typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-color-scheme: dark)').matches
-    ? 'dark'
-    : 'light'
-}
-
 function startingNotes(workspace: WorkspaceState): Record<string, string> {
   const notes: Record<string, string> = {}
   for (const tab of HLD_NOTE_TABS) notes[tab.name] = workspace.notes[tab.name] ?? ''
@@ -73,10 +67,16 @@ export function HldBoardPanel(props: HldBoardPanelProps) {
 
   const containerRef = useRef<HTMLDivElement>(null)
   const syncRef = useRef<EditorSync | null>(null)
+  const boardRef = useRef<Board | null>(null)
+  const theme = useThemeStore((state) => state.theme)
   const notesRef = useRef(notes)
   notesRef.current = notes
   const latest = useRef({ props })
   latest.current = { props }
+
+  useEffect(() => {
+    boardRef.current?.setTheme(currentScheme())
+  }, [theme])
 
   useEffect(() => {
     const container = containerRef.current
@@ -88,7 +88,7 @@ export function HldBoardPanel(props: HldBoardPanelProps) {
 
     createBoard(container, {
       initialElements: latest.current.props.initialWorkspace.whiteboardElements,
-      theme: preferredTheme(),
+      theme: currentScheme(),
     })
       .then((created) => {
         if (cancelled) {
@@ -96,6 +96,7 @@ export function HldBoardPanel(props: HldBoardPanelProps) {
           return
         }
         board = created
+        boardRef.current = created
         sync = new EditorSync({
           timers: latest.current.props.timers,
           source: {
@@ -126,6 +127,7 @@ export function HldBoardPanel(props: HldBoardPanelProps) {
       latest.current.props.controls.attachEditor(null)
       sync?.dispose()
       board?.dispose()
+      boardRef.current = null
       syncRef.current = null
     }
     // The board is created once for this interview; everything it needs later is read from refs.
